@@ -51,13 +51,13 @@ assert(w.db.alertJobs.e1.finished,'Seen by both, Brad made the change himself: f
 assert(!writes.some(p=>p.startsWith('lockLog')||p.startsWith('lockOverrides')),'Locks and history are never written');
 
 // 2. Brad has no phone signed up. He is texted. Test mode sends that text to Kevin instead.
-w=world({subs:{k:phone('Kevin','kevin'),m:phone('Mike','mike')},log:{e2:lock('E16','Lock Off','Rented','Kevin')}});
+w=world({subs:{k:phone('Kevin','kevin'),m:phone('Mike','mike')},settings:{texts:'test'},log:{e2:lock('E16','Lock Off','Rented','Kevin')}});
 await w.run(T0+MIN);
-assert.equal(w.texts.length,1);assert.equal(w.texts[0].to,'+14175550101','Until texts are turned on, only Kevin is texted');
+assert.equal(w.texts.length,1);assert.equal(w.texts[0].to,'+14175550101','Test mode texts only Kevin');
 assert.match(w.texts[0].message,/^TEST, this would go to Brad/);assert.match(w.texts[0].message,/Lock Off done: E16 \(Kevin\)/);
 assert.deepEqual(w.mail,[['Brad','Lock Off done - Unit E16']],'and Brad still gets his email');
-w=world({subs:{k:phone('Kevin','kevin'),m:phone('Mike','mike')},settings:{texts:'on'},log:{e2:lock('E16','Lock Off','Rented','Kevin')}});
-await w.run(T0+MIN);assert.equal(w.texts[0].to,'+14175550103','Turned on, it goes to Brad');assert(!/TEST/.test(w.texts[0].message));
+w=world({subs:{k:phone('Kevin','kevin'),m:phone('Mike','mike')},log:{e2:lock('E16','Lock Off','Rented','Kevin')}});
+await w.run(T0+MIN);assert.equal(w.texts[0].to,'+14175550103','With no setting saved, it goes to Brad');assert(!/TEST/.test(w.texts[0].message));
 await w.run(T0+3*MIN);assert.equal(w.db.alertJobs.e2.people.Brad.settled,'text','Settled once the phone says it sent');
 for(let m=4;m<90;m+=3)await w.run(T0+m*MIN);
 assert.equal(w.texts.filter(t=>t.to==='+14175550103').length,1,'One text, never two');
@@ -74,12 +74,12 @@ w.pushStatus.kevin=503;await w.run(T0+MIN);assert.equal(w.db.alertJobs.e4.device
 w.pushStatus.kevin=201;await w.run(T0+3*MIN);assert(w.db.alertJobs.e4.devices.k,'Tried again until it was taken');assert.equal(w.push.mike,1,'Mike is not sent it again');
 
 // 5. Twenty red locks at once are not twenty texts.
-{const log={};for(let i=0;i<20;i++)log['r'+String(i).padStart(2,'0')]=lock('E'+(i+1),'Rented','Lock It','Brad',T0+i);
+{const log={};for(let i=0;i<20;i++)log['r'+String(i).padStart(2,'0')]=lock('E'+(i+1),'Rented','Lock It','Mike',T0+i);
 w=world({subs:{k:phone('Kevin','kevin')},settings:{texts:'on'},log});
 for(let m=1;m<9;m++)await w.run(T0+m*MIN);
-assert.equal(w.push.kevin,20,'Every lock alerts Kevin');const mike=w.texts.filter(t=>t.to==='+14175550102');
-assert(mike.length<=6,'Mike, with no phone signed up, gets them grouped: '+mike.length);
-assert.equal(new Set(mike.flatMap(t=>t.message.match(/E\d+/g))).size,20,'and no unit is left out');}
+assert.equal(w.push.kevin,20,'Every lock alerts Kevin');const brad=w.texts;assert(brad.every(t=>t.to==='+14175550103'),'Only Brad is ever texted');
+assert(brad.length<=6,'Brad, with no phone signed up, gets them grouped: '+brad.length);
+assert.equal(new Set(brad.flatMap(t=>t.message.match(/E\d+/g))).size,20,'and no unit is left out');}
 
 // 6. The texting phone is off: Kevin is told, once.
 w=world({subs:{k:phone('Kevin','kevin'),m:phone('Mike','mike')},settings:{texts:'on'},log:{e6:lock('G1','Lock Off','Rented','Mike')}});

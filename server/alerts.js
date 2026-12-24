@@ -13,6 +13,8 @@ const MIN=60*1000,DAY=24*60*MIN;
 export const TIMES={seen:10*MIN,warn:30*MIN,giveUp:DAY,lease:90*1000,gap:20*1000};
 const WAIT=[1,1,2,5,10,15,30];
 const TYPE_OF=Object.fromEntries(Object.entries(STATUS_LABEL).map(([type,label])=>[label,type]));
+// Kevin, Dec 24 2026: the backup texts are for Brad. Everyone else has push and email.
+export const TEXT_PEOPLE=['Brad'];
 const EVENTS_PER_RUN=4,TEXTS_PER_RUN=4;
 const put=(path,value,env,headers={})=>dbRequest(path,env,{method:'PUT',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(value)});
 async function patch(changes,env){const r=await dbRequest('',env,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(changes)});if(!r.ok)throw new Error('Alert progress was not saved');}
@@ -43,8 +45,8 @@ function describe(record,eventId){
 }
 async function shared(env){
   const [subs,config,settings]=await Promise.all([readData('pushSubs',env),readData('staffConfig',env),readData('alertSettings',env)]);
-  // off = no texts. test = every text goes to Kevin, marked TEST. on = real.
-  return {subs,config,texts:['off','on'].includes(settings.texts)?settings.texts:'test',keys:vapid(env)};
+  // Texts are on. alertSettings/texts can be "off", or "test" (every text goes to Kevin, marked TEST).
+  return {subs,config,texts:['off','test'].includes(settings.texts)?settings.texts:'on',keys:vapid(env)};
 }
 const canText=env=>typeof env.TEXTER?.sendText==='function';
 export async function processEvent(eventId,env,{now=Date.now(),record,common}={}){
@@ -95,7 +97,7 @@ export async function processEvent(eventId,env,{now=Date.now(),record,common}={}
       if(p.textId||p.textDue)continue;
       const noPhone=t.eligible-t.gone<=0,notTaken=!t.sent&&job.tries>=2,notSeen=t.sent&&now-event.at>TIMES.seen;
       if(noPhone||notTaken||notSeen){
-        if(texts!=='off'&&canText(env)&&textNumber(c.phone))p.textDue=true;
+        if(TEXT_PEOPLE.includes(name)&&texts!=='off'&&canText(env)&&textNumber(c.phone))p.textDue=true;
         else if(p.emailed||t.sent)p.settled=p.emailed?'email only':'sent, not confirmed';
       }
     }
