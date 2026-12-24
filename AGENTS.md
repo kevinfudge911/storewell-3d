@@ -273,3 +273,4 @@ for reports, so a staff member without a working push device got nothing.
 - Test: scripts/check-server-alerts.mjs.
 - Opening StoreWell renews the 30-day staff sign-in (`/staff-session` GET), so an active phone is never signed out.
 - Alert log (Kevin's ask): `alertLog/` in Firebase keeps every alert that failed for anyone and everything that reached Brad. Shown on the tablet under History > Alerts (`/alert-log`, staff only), with "Keeps happening" for anything that fails 3 or more times in 2 weeks. `server/alert-log.js`.
+- LIVE Dec 24 2026. quote-texter has the StoreWell entrypoint (rollback version 4c7e1c24) and the Pages project has the TEXTER service binding (Production). A binding change needs a new deployment to take effect.
