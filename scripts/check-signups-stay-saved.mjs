@@ -2,6 +2,7 @@
 // dead copy is saved, and every real change goes in the signup history. Offline only.
 import assert from 'node:assert/strict';
 import * as push from '../functions/notify.js';
+const post=async({env,request})=>push.sendReport(await request.json(),env); // the sign-in check has its own test
 const receiver=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
 const pub=Buffer.from(await crypto.subtle.exportKey('raw',receiver.publicKey)).toString('base64url');
 const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
@@ -20,7 +21,7 @@ async function run(subs,status,{deadOk=true}={}){
     if(u==='https://api.brevo.com/v3/smtp/email'){mails.push(JSON.parse(init.body).to[0].email);return Response.json({messageId:'x'},{status:201});}
     throw new Error('Unexpected '+u);
   };
-  const r=await (await push.onRequestPost({env,request:new Request('https://storewell.test/notify',{method:'POST',body:JSON.stringify({type:'report',title:'Report',body:'x',recipients:['Brad']})})})).json();
+  const r=await (await post({env,request:new Request('https://storewell.test/notify',{method:'POST',body:JSON.stringify({type:'report',title:'Report',body:'x',recipients:['Brad']})})})).json();
   return {r,deleted,dead,log,mails};
 }
 const brad=(end)=>({staff:'Brad',prefs:{report:true},endpoint:'https://fcm.googleapis.com/'+end,keys:{p256dh:pub,auth:auth()}});

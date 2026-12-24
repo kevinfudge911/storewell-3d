@@ -1,6 +1,6 @@
 // StoreWell service worker v2 (safe) - GET-only caching + push notifications.
 // Never touches POST/PUT requests, so it can never break lock saves or reports.
-const CACHE = 'storewell-signups-stay-saved-v59';
+const CACHE = 'storewell-sends-its-own-alerts-v60';
 // Device-local presentation state. Keep it across shell-cache upgrades and
 // notification dismissal so delayed pushes cannot roll back newer activity.
 const NOTIFICATION_STATE = 'storewell-notification-state-v1';
@@ -15,7 +15,7 @@ self.addEventListener('fetch', e => {
     const req = e.request;
     if (req.method !== 'GET') return;
     const url = new URL(req.url);
-    if (url.origin !== self.location.origin || ['/notify','/email','/sms','/staff-session','/staff-contacts','/staff-chat','/push-subscription','/push-receipt'].includes(url.pathname)) return;
+    if (url.origin !== self.location.origin || ['/notify','/email','/sms','/staff-session','/staff-contacts','/staff-chat','/push-subscription','/push-receipt','/alerts-run'].includes(url.pathname)) return;
     e.respondWith(
           fetch(req).then(r => { if(r.ok){ const c = r.clone(); caches.open(CACHE).then(x => x.put(req, c)).catch(()=>{}); } return r; })
             .catch(async () => (await caches.match(req)) || new Response('StoreWell is offline. Reconnect and reload.', {status:503,headers:{'Content-Type':'text/plain'}}))

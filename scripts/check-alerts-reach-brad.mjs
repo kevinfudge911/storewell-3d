@@ -1,6 +1,7 @@
 // Nov 26 2026: Brad had no phone signed up for a week and nothing told him. Offline only.
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
 import * as push from '../functions/notify.js';
+const post=async({env,request})=>push.sendReport(await request.json(),env); // the sign-in check has its own test
 const src=fs.readFileSync('public/notifications.js','utf8');
 
 // 1. Alerts go out like Ohana Home: high urgency, kept 24 hours, one retry when busy.
@@ -15,7 +16,7 @@ assert.deepEqual(push.PUSH_OPTIONS,{ttl:86400,urgency:'high'});
     if(u.includes('/pushSubs.json'))return Response.json({b:{staff:'Brad',prefs:{report:true},endpoint:'https://fcm.googleapis.com/brad',keys:{p256dh:pub,auth:Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url')}}});
     if(u.startsWith('https://fcm.googleapis.com/')){tries++;headers=new Headers(init.headers);return new Response('',{status:tries===1?503:201});}
     throw new Error('Unexpected '+u);};
-  const r=await (await push.onRequestPost({env,request:new Request('https://storewell.test/notify',{method:'POST',body:JSON.stringify({type:'report',title:'t',body:'b',recipients:['Brad']})})})).json();
+  const r=await (await post({env,request:new Request('https://storewell.test/notify',{method:'POST',body:JSON.stringify({type:'report',title:'t',body:'b',recipients:['Brad']})})})).json();
   globalThis.fetch=prev;
   assert.equal(headers.get('urgency'),'high','Sent as high priority');assert.equal(headers.get('ttl'),'86400','Kept 24 hours');
   assert.equal(tries,2,'A busy push service gets one retry');assert.equal(r.sent,1);assert.deepEqual(r.pushedTo,['Brad']);

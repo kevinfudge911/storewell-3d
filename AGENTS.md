@@ -261,3 +261,14 @@ for reports, so a staff member without a working push device got nothing.
 - "Alerts off on your phone" email only goes out when none of that person's phones still works.
 - Every real signup change (new, moved, reassigned to another person, dropped) is written to Firebase pushLog with who, device id, push host and time. Team shows each person's last saved / last dropped time.
 - Test: scripts/check-signups-stay-saved.mjs.
+
+## December 24 2026 StoreWell sends its own lock alerts
+- Before: the phone that changed a lock also had to send the alert. Lost signal or a closed app = nobody told, no retry.
+- Now `server/alerts.js` works from saved history (lockLog, read only). `clock/worker.js` (Worker storewell-alert-clock) calls `/alerts-run` every minute; saving phones still call `/notify` so it goes at once.
+- Each person: push until taken, email by their Team choice, then a text when they have no phone signed up or the alert has not shown on screen in 10 minutes. Changes waiting for one person go out as one text. Kevin is told once if a text can't be delivered.
+- Texts go through the limo app's quote-texter by a private service binding `TEXTER` (entrypoint StoreWell, `texter/storewell-entrypoint.js`). StoreWell never holds the TextBee key. No binding = no texts, everything else works.
+- Firebase `alertSettings/texts`: missing or "test" = every text goes to Kevin marked TEST; "on" = real; "off" = none. Do not set "on" without Kevin's yes.
+- `/notify` takes no wording from phones for lock alerts, and reports need a staff sign-in.
+- Known: Ohana's voice "lock" (worker ohana-brain, gateAction) writes lockOverrides without history and its `/notify` call has no type, so it has never sent an alert.
+- Test: scripts/check-server-alerts.mjs.
+- Opening StoreWell renews the 30-day staff sign-in (`/staff-session` GET), so an active phone is never signed out.

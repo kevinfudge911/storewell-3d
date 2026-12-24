@@ -1,7 +1,9 @@
 import {STAFF,json,readData,sameOrigin,sessionCookie,clearCookie,staffSession,takeLoginAttempt,clearLoginAttempts,sign} from '../server/staff-access.js';
 export async function onRequestGet({request,env}){
   const session=await staffSession(request,env);
-  return json({signedIn:!!session,name:session?.name||null});
+  // Dec 24 2026: opening StoreWell renews the 30-day sign-in, so nobody who uses it is signed out
+  // (a signed-out phone can't sign back up for alerts).
+  return json({signedIn:!!session,name:session?.name||null},200,session?{'Set-Cookie':await sessionCookie(session.name,session.config[session.name],env)}:{});
 }
 export async function onRequestDelete({request}){
   if(!sameOrigin(request))return json({error:'Open StoreWell to sign out.'},403);

@@ -15,23 +15,24 @@ const pub=Buffer.from(await crypto.subtle.exportKey('raw',receiver.publicKey)).t
 const subscription=(name,endpoint,prefs)=>({staff:name,endpoint,keys:{p256dh:pub,auth:Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url')},...(prefs?{prefs}:{})});
 const env={VAPID_PRIVATE_JWK:JSON.stringify(vapid),FIREBASE_DB_SECRET:'offline-test-secret',BREVO_API_KEY:'offline-test-provider'};
 let requests=[];
-globalThis.fetch=async(url,init={})=>{requests.push({url:String(url),init});if(String(url).includes('/pushSubs.json'))return Response.json({a:subscription('Kevin','https://fcm.googleapis.com/valid'),b:subscription('Mike','https://fcm.googleapis.com/disabled',{flashred:false}),c:subscription('Brad','https://fcm.googleapis.com/expired')});if(String(url).includes('/expired'))return new Response('',{status:410});return new Response('',{status:201});};
+const post=async({env,request})=>push.sendReport(await request.json(),env); // the sign-in check has its own test
+globalThis.fetch=async(url,init={})=>{requests.push({url:String(url),init});if(String(url).includes('/pushSubs.json'))return Response.json({a:subscription('Kevin','https://fcm.googleapis.com/valid'),b:subscription('Mike','https://fcm.googleapis.com/disabled',{report:false}),c:subscription('Brad','https://fcm.googleapis.com/expired')});if(String(url).includes('/expired'))return new Response('',{status:410});return new Response('',{status:201});};
 const request=d=>new Request('https://storewell.test/notify',{method:'POST',body:JSON.stringify(d)});
 const health=await (await push.onRequestGet({env})).json();assert(health.configured&&health.publicKey);assert(!JSON.stringify(health).includes(vapid.d),'Health never reveals the private key');
-let r=await push.onRequestPost({env,request:request({type:'flashred',title:'Lock It — G2',body:'Unit G2 by Kevin'})});let d=await r.json();
+let r=await post({env,request:request({type:'report',title:'Report — G2',body:'Unit G2 by Kevin'})});let d=await r.json();
 assert.equal(d.sent,1);assert.equal(d.failed,1);assert.equal(d.skipped,1);assert.equal(d.expired,1);
 const send=requests.find(x=>x.url.endsWith('/valid'));assert(send);assert.equal(new Headers(send.init.headers).get('Content-Encoding'),'aes128gcm');assert(new Headers(send.init.headers).get('Authorization').startsWith('vapid '));assert(send.init.body.byteLength>1000,'Notification has an encrypted payload');assert(!Buffer.from(send.init.body).toString().includes('Unit G2'),'Message is not plaintext');assert(requests.some(x=>x.init.method==='DELETE'),'Expired subscriptions are cleaned');
-requests=[];r=await push.onRequestPost({env,request:request({type:'report',title:'Report',recipients:['Kevin']})});d=await r.json();assert.equal(d.sent,1);assert(!requests.some(x=>x.url.endsWith('/expired')),'Reports honor selected staff recipients');
-assert.equal((await push.onRequestPost({env:{},request:request({type:'report',title:'Report'})})).status,503);
+requests=[];r=await post({env,request:request({type:'report',title:'Report',recipients:['Kevin']})});d=await r.json();assert.equal(d.sent,1);assert(!requests.some(x=>x.url.endsWith('/expired')),'Reports honor selected staff recipients');
+assert.equal((await post({env:{},request:request({type:'report',title:'Report'})})).status,503);
 // Provider failures are actionable without leaking endpoints or cryptographic material.
 globalThis.fetch=async(url)=>String(url).includes('/pushSubs.json')?Response.json({a:subscription('Brad','https://fcm.googleapis.com/private-device')}):new Response('VAPID credentials do not correspond to subscription private-device',{status:403});
-r=await push.onRequestPost({env,request:request({type:'report',title:'Diagnostic check',recipients:['Brad']})});d=await r.json();
+r=await post({env,request:request({type:'report',title:'Diagnostic check',recipients:['Brad']})});d=await r.json();
 assert.equal(r.status,502);assert.equal(d.failed,1);assert.deepEqual(d.failures,[{stage:'delivery',reason:'signing_key_mismatch',status:403,count:1}]);
 assert(!JSON.stringify(d).includes('private-device'),'Diagnostic output does not disclose the subscription');
 globalThis.fetch=async(url)=>{if(String(url).includes('/pushSubs.json'))return Response.json({a:subscription('Brad','https://fcm.googleapis.com/expired')});if(String(url).includes('/pushSubs/'))throw new Error('Cleanup offline');return new Response('',{status:410});};
-d=await (await push.onRequestPost({env,request:request({type:'report',title:'Expired device'})})).json();assert.equal(d.failed,1,'Cleanup failure does not count a delivery twice');
+d=await (await post({env,request:request({type:'report',title:'Expired device'})})).json();assert.equal(d.failed,1,'Cleanup failure does not count a delivery twice');
 globalThis.fetch=async(url)=>{if(String(url).includes('/pushSubs.json'))return Response.json({a:subscription('Brad','https://fcm.googleapis.com/timeout')});throw new DOMException('Endpoint timed out','TimeoutError');};
-d=await (await push.onRequestPost({env,request:request({type:'report',title:'Timeout'})})).json();assert.equal(d.failures[0].reason,'timeout');assert.equal(d.failures[0].stage,'delivery');
+d=await (await post({env,request:request({type:'report',title:'Timeout'})})).json();assert.equal(d.failures[0].reason,'timeout');assert.equal(d.failures[0].stage,'delivery');
 // /email needs a signed-in staff session from the StoreWell page (Nov 19 2026).
 const emailStaff={Kevin:{email:'kevin@example.test',pref:'email'}};
 const staffCookie=(await sessionCookie('Kevin',emailStaff.Kevin,env)).split(';')[0];

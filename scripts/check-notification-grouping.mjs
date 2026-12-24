@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {notificationTag,notificationActivity} from '../server/notification-tag.js';
-import {onRequestPost} from '../functions/notify.js';
+import {pushToDevice,vapid} from '../server/push-send.js';
+import {processEvent} from '../server/alerts.js';
 const base={type:'green',unit:'C2',eventId:'history-1',eventAt:119999};
 const tag=(message,id='delivery-1')=>notificationTag(message,id);
 for(const type of ['red','green','blue','yellow','purple','white','black','flashred','flashgreen']){
@@ -99,8 +100,9 @@ try{
   async function send(message,committedAt=message.eventAt){
     // This value belongs to the intercepted database fixture, not the HTTP body.
     if(message.eventId)records.set(message.eventId,{type:'lock',label:message.unit,notificationCommittedAt:committedAt});
-    const result=await(await onRequestPost({env,request:new Request('https://storewell.test/notify',{method:'POST',body:JSON.stringify({title:'Offline lock fixture',body:'Latest activity',...message})})})).json();
-    assert.equal(result.sent,1);const payload=payloads.at(-1);
+    const result={notificationId:crypto.randomUUID()};
+    const alert={title:'Offline lock fixture',body:'Latest activity',...message,tag:notificationTag(message,result.notificationId),activity:notificationActivity(message,message.eventId?committedAt:undefined)};
+    assert.equal((await pushToDevice('fixture',subscription,alert,result.notificationId,vapid(env),env)).ok,true);const payload=payloads.at(-1);
     assert.equal(payload.receipt.id,result.notificationId,'Delivery receipt identity remains independent');
     return {payload,result};
   }
@@ -144,8 +146,7 @@ try{
   resetDevice();await deliver(base,null);await deliver({...base,eventId:'legacy-2'},null);
   assert.equal(visible.size,2,'Unmarked legacy records retain distinct alerts rather than guessing order from client clocks');
   resetDevice();failOrderRead=true;const deliveriesBefore=payloads.length;
-  const unavailable=await onRequestPost({env,request:new Request('https://storewell.test/notify',{method:'POST',body:JSON.stringify({...base,title:'Offline fixture'})})});
-  assert.equal(unavailable.status,503);assert.equal((await unavailable.json()).sent,0);assert.equal(payloads.length,deliveriesBefore,'Unconfirmed ordering cannot enter a routine group');
+  await assert.rejects(processEvent(base.eventId,env));assert.equal(payloads.length,deliveriesBefore,'Unconfirmed ordering cannot enter a routine group');
   await deliver({...base,type:'flashred'});assert.equal(visible.size,1,'Urgent delivery does not depend on ordering metadata reads');
 
   resetDevice();

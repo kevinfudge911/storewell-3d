@@ -1,0 +1,1 @@
+{"name":"storewell-alert-clock","main":"worker.js","compatibility_date":"2026-09-01","workers_dev":false,"triggers":{"crons":["* * * * *"]},"observability":{"enabled":true}}

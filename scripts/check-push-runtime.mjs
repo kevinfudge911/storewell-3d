@@ -10,7 +10,7 @@ const subscription={staff:'Brad',endpoint:'https://fcm.googleapis.com/runtime-fi
   p256dh:Buffer.from(await crypto.subtle.exportKey('raw',receiver.publicKey)).toString('base64url'),
   auth:Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url'),
 }};
-const {outputFiles}=await build({stdin:{contents:"import {onRequestPost} from './functions/notify.js';export default {fetch(request,env){return onRequestPost({request,env})}}",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'browser'});
+const {outputFiles}=await build({stdin:{contents:"import {sendReport} from './functions/notify.js';export default {async fetch(request,env){return sendReport(await request.json(),env)}}",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'browser'});
 let providerStatus=201,deliveries=0,otherRequests=0;
 const mf=new Miniflare(convertV4MiniflareOptions({
   modules:true,script:outputFiles[0].text,compatibilityDate:'2026-09-01',
