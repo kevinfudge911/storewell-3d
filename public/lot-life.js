@@ -1,5 +1,7 @@
 /* Dec 24 2026 (Kevin): the lot is alive. Pretend visitors walk around, pull up in moving trucks, roll
    the door up and unload. At a red lock they tug the door, scratch their head, and peel out.
+   It never ends: who comes, when and why is random, busy by day and empty at night (Central time).
+   Real locks run the story: turn a unit red and its visitor is locked out; turn it green and they come back.
    Picture only: this never changes a lock, a saved status, history, or who may walk through a door. */
 (()=>{
   'use strict';
@@ -11,6 +13,11 @@
   const mats=new Map(),mat=(c,o={})=>{const k=c+JSON.stringify(o);if(!mats.has(k))mats.set(k,new T.MeshStandardMaterial({color:c,roughness:.85,...o}));return mats.get(k);};
   const mesh=(g,m,x=0,y=0,z=0,p)=>{const e=new T.Mesh(g,m);e.position.set(x,y,z);p?.add(e);return e;};
   function limb(p,len,r1,r2,m){mesh(new T.CylinderGeometry(r1,r2,len,10),m,0,-len/2,0,p).castShadow=true;mesh(new T.SphereGeometry(r1,10,8),m,0,0,0,p);}
+
+  // How busy the lot is, 0 to 1, by the hour at the storage. Nobody comes at night.
+  const BUSY=[0,0,0,0,0,0,.15,.4,.7,.9,1,1,.9,.9,1,1,.9,.8,.6,.4,.2,0,0,0];
+  const hour=()=>S.hour??(+new Date().toLocaleString('en-US',{timeZone:'America/Chicago',hour:'numeric',hourCycle:'h23'}));
+  const status=d=>app._statusOf(d.lock.label),isRed=d=>['red','flashred'].includes(status(d));
 
   /* ---------- people ---------- */
   const LOOKS=[
@@ -82,11 +89,11 @@
     const white=mat('#f3f1ec',{roughness:.5}),dark=mat('#23262b'),glass=mat('#1a2630',{roughness:.12,metalness:.4}),chrome=mat('#b9bdc2',{roughness:.3,metalness:.8});
     mesh(new T.BoxGeometry(2,.22,6.4),dark,0,.62,0,b);
     // cargo box, open at the back
-    const art=new T.MeshStandardMaterial({map:S.art,roughness:.55}),H=2.35,L=4.2,W=2.2,y=.74+H/2,z=-1.05;
+    const art=S.side??=new T.MeshStandardMaterial({map:S.art,roughness:.55}),H=2.35,L=4.2,W=2.2,y=.74+H/2,z=-1.05;
     for(const s of [1,-1]){const w=mesh(new T.PlaneGeometry(L,H),art,s*W/2,y,z,b);w.rotation.y=s*Math.PI/2;w.castShadow=true;mesh(new T.PlaneGeometry(L,H),mat('#8d8a82'),s*(W/2-.03),y,z,b).rotation.y=-s*Math.PI/2;}
     mesh(new T.BoxGeometry(W,.06,L),white,0,.74+H,z,b).castShadow=true;mesh(new T.BoxGeometry(W,.06,L),mat('#6b5c48'),0,.76,z,b);mesh(new T.BoxGeometry(W,H,.05),white,0,y,z+L/2,b);
     const load=new T.Group();b.add(load);for(let i=0;i<9;i++){const s=rnd(.45,.62);mesh(new T.BoxGeometry(s,s,s),mat(pick(['#b98a56','#a87a48','#c49a68'])),-.7+(i%3)*.68,.8+s/2+Math.floor(i/6)*.56,-2.1+(Math.floor(i/3)%2)*.8,load);}
-    const back=mesh(new T.PlaneGeometry(W-.08,H-.06),new T.MeshStandardMaterial({map:app.rollupTex(),roughness:.7}),0,y,z-L/2-.01,b);back.rotation.y=Math.PI;
+    const back=mesh(new T.PlaneGeometry(W-.08,H-.06),S.roll??=new T.MeshStandardMaterial({map:app.rollupTex(),roughness:.7}),0,y,z-L/2-.01,b);back.rotation.y=Math.PI;
     // cab
     const sh=new T.Shape();sh.moveTo(1.12,.5);sh.lineTo(3.2,.5);sh.lineTo(3.24,1.22);sh.lineTo(2.55,1.42);sh.lineTo(1.98,2.28);sh.lineTo(1.12,2.34);sh.closePath();
     const cab=mesh(new T.ExtrudeGeometry(sh,{depth:1.92,bevelEnabled:true,bevelSize:.05,bevelThickness:.05,bevelSegments:2}),mat('#b3221d',{roughness:.35,metalness:.2}),.96,0,0,b);cab.rotation.y=-Math.PI/2;cab.castShadow=true;
@@ -158,7 +165,7 @@
   const front=(d,out)=>({x:d.at.x+d.n[0]*out,z:d.at.z+d.n[1]*out});
   function choose(kind){
     const me=app[{walk:'walker',drive:'car',fly:'flyer',ufo:'ufo'}[app.mode]]||app.walker,p=me.g.position,busy=new Set(running.map(r=>r.door));
-    const list=doors().filter(d=>{const s=app._statusOf(d.lock.label);return !busy.has(d)&&!d.rec.open&&(kind==='red'?s==='red':s==='green');});
+    const list=doors().filter(d=>{return !busy.has(d)&&!d.rec.open&&(kind==='red'?isRed(d):status(d)==='green');});
     list.sort((a,b)=>Math.hypot(a.at.x-p.x,a.at.z-p.z)-Math.hypot(b.at.x-p.x,b.at.z-p.z));
     return pick(list.slice(0,6)); // near whoever is looking
   }
@@ -176,7 +183,9 @@
     return t;
   }
   function getOut(me,t,look,s){const p=person(look),q=side(t,s*1.5,1.6);p.g.position.set(q.x,0,q.z);p.h=t.h+s*Math.PI/2;p.g.rotation.y=p.h;me.people.push(p);return p;}
-  function gone(me,p){scene.remove(p.g);actors=actors.filter(a=>a!==p);me.people=me.people.filter(a=>a!==p);}
+  // It runs all day, so hand back the memory of everyone who leaves.
+  const drop=o=>{scene.remove(o);o.traverse(m=>m.geometry?.dispose());};
+  function gone(me,p){drop(p.g);actors=actors.filter(a=>a!==p);me.people=me.people.filter(a=>a!==p);}
   function* leave(me,t,mad){
     const home=app._computePath({x:t.g.position.x,z:t.g.position.z},{x:15,z:9});
     if(mad){
@@ -190,7 +199,7 @@
     const to=Math.random()<.5?-1:1;yield* drive(t,[...home.slice(1),GATE,{x:ROAD.x+to*5,z:ROAD.z},{x:ROAD.x+to*75,z:ROAD.z}],mad?13:8,{stop:false,mad});
   }
   function* unload(me){
-    const d=me.door,t=yield* arrive(me,d);const a=[...LOOKS].sort(()=>Math.random()-.5);
+    const d=me.door,t=yield* arrive(me,d);if(isRed(d))return yield* lockedOut(me,t);const a=me.crew||[...LOOKS].sort(()=>Math.random()-.5);
     const p1=getOut(me,t,a[0],1);yield* wait(p1,.4);const p2=getOut(me,t,a[1],-1);
     const tail={x:t.g.position.x-d.dir.x*5.4,z:t.g.position.z-d.dir.z*5.4},door=front(d,1),inside=front(d,-d.depth*.55);
     // one opens the unit, the other opens the truck
@@ -218,8 +227,27 @@
     yield* together([walk(p1,[side(t,1.9,-3.4),side(t,1.5,1.6)]),walk(p2,[side(t,-1.9,-3.4),side(t,-1.5,1.6)])]);
     gone(me,p1);gone(me,p2);yield* leave(me,t,false);
   }
-  function* redLock(me){
-    const d=me.door,t=yield* arrive(me,d),p=getOut(me,t,pick(LOOKS),1),door=front(d,.75),panel=d.rec.panel,home=panel.position.clone();
+  // Moving out: the boxes come from the unit and go in the truck.
+  function* moveOut(me){
+    const d=me.door,t=yield* arrive(me,d);if(isRed(d))return yield* lockedOut(me,t);
+    t.load.children.slice().forEach(b=>t.load.remove(b));
+    const p=getOut(me,t,pick(LOOKS),1),tail={x:t.g.position.x-d.dir.x*5.4,z:t.g.position.z-d.dir.z*5.4},door=front(d,1),inside=front(d,-d.depth*.55);
+    yield* walk(p,[side(t,1.9,-3.4),tail]);yield* face(p,t.g.position.x,t.g.position.z);
+    for(let k=0;k<1;){const dt=yield;k+=dt/1.1;backDoor(t,ease(Math.min(1,k)));pose(p,{Lx:-1.4-1.3*k,Rx:-1.4-1.3*k},dt);}t.ramp.visible=true;
+    const stuff=[0,1,2,3].map(i=>{const z=rnd(.45,.6),b=mesh(new T.BoxGeometry(z,z,z),mat(pick(['#b98a56','#a87a48','#c49a68'])),inside.x-d.n[0]*.9+d.n[1]*((i%3)-1)*.62,z/2+Math.floor(i/3)*.55,inside.z-d.n[1]*.9+d.n[0]*((i%3)-1)*.62,scene);b.userData.s=z;me.props.push(b);return b;});
+    yield* walk(p,[door]);yield* face(p,d.at.x,d.at.z);yield* wait(p,.8,{Lx:-.7,Rx:-.7,Le:-.5,Re:-.5,bx:.55,lx:-.5,le:.9,rx:-.5,re:.9});rollDoor(d,true);yield* wait(p,.8,{Lx:-2.7,Rx:-2.7,bx:-.05});
+    for(let i=0;stuff.length;i++){
+      const b=stuff.pop();yield* walk(p,[inside]);yield* wait(p,.5,{...CARRY,bx:.4});scene.remove(b);me.props=me.props.filter(x=>x!==b);p.body.add(b);b.position.set(0,.22,.42);b.rotation.set(0,0,0);p.carry=b;
+      yield* walk(p,[door,tail],1.15);yield* face(p,t.g.position.x,t.g.position.z);yield* wait(p,.5,{...CARRY,bx:.2});p.body.remove(b);p.carry=null;t.load.add(b);b.position.set(-.7+(i%3)*.68,.8+b.userData.s/2+Math.floor(i/3)*.56,-2.1);yield* walk(p,[door]);
+    }
+    yield* face(p,d.at.x,d.at.z);yield* wait(p,.5,{Lx:-2.7,Rx:-2.7});rollDoor(d,false);yield* wait(p,.9,{Lx:-.7,Rx:-.7,bx:.45});
+    yield* walk(p,[tail]);t.ramp.visible=false;for(let k=0;k<1;){const dt=yield;k+=dt/1.1;backDoor(t,1-ease(Math.min(1,k)));pose(p,{Lx:-2.6+1.3*k,Rx:-2.6+1.3*k},dt);}
+    yield* walk(p,[side(t,1.9,-3.4),side(t,1.5,1.6)]);gone(me,p);yield* leave(me,t,false);
+  }
+  function* redLock(me){const t=yield* arrive(me,me.door);yield* lockedOut(me,t);}
+  function* lockedOut(me,t){
+    // Remember who it was. When the real lock goes green, this same person comes back.
+    const d=me.door,look=me.crew?.[0]||pick(LOOKS),p=getOut(me,t,look,1);S.out.set(d,look);const door=front(d,.75),panel=d.rec.panel,home=panel.position.clone();
     yield* walk(p,[side(t,1.9,-3.4),door]);yield* face(p,d.at.x,d.at.z);
     const grab={Lx:-.75,Rx:-.75,Le:-.35,Re:-.35,bx:.5,lx:-.45,le:.85,rx:-.45,re:.85};
     for(let n=0;n<3;n++){
@@ -238,6 +266,7 @@
   function* stroll(me){
     const look=me.look,all=doors(),start=pick(all),p=person(look),s=front(start,3);p.g.position.set(s.x,0,s.z);me.people.push(p);
     for(;;){
+      if(!BUSY[hour()]){yield* walk(p,app._computePath({x:p.g.position.x,z:p.g.position.z},{x:15,z:9}).slice(1),1.4);p.phone=false;S.gate=p;yield* walk(p,[GATE,{x:15,z:24},{x:60,z:27}],1.4);S.gate=null;return;}
       const d=choose('green')||pick(all),to=front(d,2.4);p.phone=Math.random()<.3;
       yield* walk(p,app._computePath({x:p.g.position.x,z:p.g.position.z},to).slice(1),rnd(1.15,1.5));p.phone=false;
       yield* face(p,d.at.x,d.at.z);yield* wait(p,rnd(1.5,3),{hx:-.12});
@@ -245,13 +274,13 @@
     }
   }
   function* together(list){const live=new Set(list);for(const g of list)if(g.next().done)live.delete(g);while(live.size){const dt=yield;for(const g of [...live])if(g.next(dt).done)live.delete(g);}}
-  function start(kind,look){
-    const me={people:[],props:[],look};if(kind!=='stroll'){me.door=choose(kind==='redLock'?'red':'green');if(!me.door)return null;}
-    me.kind=kind;me.run=({unload,redLock,stroll})[kind](me);me.run.next();running.push(me);return me;
+  function start(kind,look,door,crew){
+    const me={people:[],props:[],look,crew};if(kind!=='stroll'){me.door=door||choose(kind==='redLock'?'red':'green');if(!me.door)return null;}
+    me.kind=kind;me.run=({unload,moveOut,redLock,stroll})[kind](me);me.run.next();running.push(me);return me;
   }
   function finish(me){
-    me.people.slice().forEach(p=>gone(me,p));me.props.forEach(b=>scene.remove(b));if(me.truck)scene.remove(me.truck.g);
-    if(me.door&&!me.door.rec.open)me.door.rec.target=1;running=running.filter(r=>r!==me);S.next=S.clock+rnd(5,14);
+    me.people.slice().forEach(p=>gone(me,p));me.props.forEach(drop);if(me.truck)drop(me.truck.g);
+    if(me.door&&!me.door.rec.open)me.door.rec.target=1;running=running.filter(r=>r!==me);S.next=Math.min(S.next,S.clock+rnd(5,14)/Math.max(.2,BUSY[hour()]));
   }
   function frame(now){
     requestAnimationFrame(frame);const dt=Math.min(.05,(now-last)/1000);last=now;
@@ -260,17 +289,25 @@
     S.clock+=dt;
     for(const me of running.slice()){try{if(me.run.next(dt).done)finish(me);}catch(e){console.warn('Lot scene stopped',e.message);finish(me);}}
     // the main gate slides open for a truck; it stays shut for everybody it was shut for
-    const g=app._eastGate;if(g&&running.some(r=>r.truck&&Math.hypot(r.truck.g.position.x-15,r.truck.g.position.z-13)<13))g.target=g.openX;
+    const g=app._eastGate;if(g&&(S.gate||running.some(r=>r.truck&&Math.hypot(r.truck.g.position.x-15,r.truck.g.position.z-13)<13)))g.target=g.openX;
     moveDust(dt);
-    const trucks=running.filter(r=>r.kind!=='stroll').length;
-    if(S.clock>S.next&&trucks<2){S.turn=(S.turn||0)+1;(start(S.turn%2?'unload':'redLock')||start('unload'));S.next=S.clock+rnd(22,40);}
+    const busy=BUSY[hour()],trucks=running.filter(r=>r.kind!=='stroll').length,walkers=running.length-trucks;
+    if(!busy)return; // the lot sleeps; anybody still here finishes up and goes home
+    if(walkers<(busy>.5?2:1)&&S.clock>(S.walkNext||0)){start('stroll',pick(LOOKS));S.walkNext=S.clock+rnd(15,50);}
+    if(S.clock>S.next&&trucks<2){
+      // Paid up? The one who got locked out comes right back.
+      const back=[...S.out].find(([d])=>status(d)==='green'&&!d.rec.open&&!running.some(r=>r.door===d));
+      if(back){S.out.delete(back[0]);start('unload',null,back[0],[back[1],pick(LOOKS.filter(l=>l!==back[1]))]);}
+      else{const x=Math.random(),kind=x<.38?'redLock':x<.75?'unload':'moveOut';start(kind)||start('unload');}
+      S.next=S.clock+rnd(18,45)/busy;
+    }
   }
   function boot(){
     app=window.__swApp;T=window.THREE;
     if(!T||!app?.scene||!app.doorways?.length||!Object.keys(app._locks||{}).length)return setTimeout(boot,500);
     if(!app._webglAvailable||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-    scene=app.scene;S={clock:0,next:3};makeDust();start('stroll',LOOKS[4]);start('stroll',LOOKS[2]);last=performance.now();requestAnimationFrame(frame);
+    scene=app.scene;S={clock:0,next:3,out:new Map()};makeDust();last=performance.now();requestAnimationFrame(frame);
   }
-  window.__swLotLife={start,running:()=>running,doors:()=>doors(),set(on){try{localStorage.setItem('sw_lot_life',on?'on':'off');}catch{}},get on(){return !off();}};
+  window.__swLotLife={start,at(h){S.hour=h;},lockedOut:()=>[...S.out.keys()].map(d=>d.label),running:()=>running,doors:()=>doors(),set(on){try{localStorage.setItem('sw_lot_life',on?'on':'off');}catch{}},get on(){return !off();}};
   boot();
 })();
