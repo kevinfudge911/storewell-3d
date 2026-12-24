@@ -272,3 +272,4 @@ for reports, so a staff member without a working push device got nothing.
 - Known: Ohana's voice "lock" (worker ohana-brain, gateAction) writes lockOverrides without history and its `/notify` call has no type, so it has never sent an alert.
 - Test: scripts/check-server-alerts.mjs.
 - Opening StoreWell renews the 30-day staff sign-in (`/staff-session` GET), so an active phone is never signed out.
+- Alert log (Kevin's ask): `alertLog/` in Firebase keeps every alert that failed for anyone and everything that reached Brad. Shown on the tablet under History > Alerts (`/alert-log`, staff only), with "Keeps happening" for anything that fails 3 or more times in 2 weeks. `server/alert-log.js`.

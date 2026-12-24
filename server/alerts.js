@@ -8,6 +8,7 @@
 import {STAFF,FB,dbRequest,readData} from './staff-access.js';
 import {DEFAULT_PREFS,STATUS_LABEL,vapid,pushToDevice,lockJobDone} from './push-send.js';
 import {notificationTag,notificationActivity} from './notification-tag.js';
+import {logChanges} from './alert-log.js';
 import {emailRecipients,lockEmailWords,sendStaffEmail,sendDeviceDroppedEmails} from './lock-email.js';
 const MIN=60*1000,DAY=24*60*MIN;
 export const TIMES={seen:10*MIN,warn:30*MIN,giveUp:DAY,lease:90*1000,gap:20*1000};
@@ -68,13 +69,16 @@ export async function processEvent(eventId,env,{now=Date.now(),record,common}={}
   const wants=s=>{const p=s.prefs||DEFAULT_PREFS;return p[event.type]===true||(event.done&&p[event.done.flash]===true);};
   const activity=notificationActivity(event.d,record.notificationCommittedAt);
   const message={title:(event.label+' — Unit '+event.unit).slice(0,150),body:'Unit '+event.unit+' · '+event.who,type:event.type,tag:notificationTag(event.d,job.nid),activity,url:'/'};
+  // The log: failures for anyone, and everything that reached Brad. Each fact once per change.
+  const facts=[],note=(name,fact,ok=false)=>{if(ok&&!TEXT_PEOPLE.includes(name))return;const l=(job.logged??={});if(l[name+'-'+fact])return;l[name+'-'+fact]=true;facts.push({name,fact,ok});};
+  if(!job.tries&&now-event.at>2*MIN&&STAFF.includes(event.who))note(event.who,'late');
   let waiting=false;const tally={};
   for(const [,s] of all)(tally[s.staff]??={devices:0,eligible:0,sent:0,gone:0}).devices++;
   await Promise.all(all.filter(([,s])=>wants(s)).map(async([id,s])=>{
     const t=tally[s.staff];t.eligible++;
     if(job.devices[id]){t.sent++;return;}
     const r=await pushToDevice(id,s,message,job.nid,keys,env);
-    if(r.ok){job.devices[id]=now;t.sent++;}else if(r.gone)t.gone++;else waiting=true;
+    if(r.ok){job.devices[id]=now;t.sent++;if(event.important)note(s.staff,'phone',true);}else if(r.gone){t.gone++;note(s.staff,'dropped');}else{waiting=true;note(s.staff,'not_taken');}
   }));
   const off=Object.keys(tally).filter(n=>tally[n].gone&&!tally[n].sent&&tally[n].devices-tally[n].gone<=0);
   if(off.length)try{await sendDeviceDroppedEmails(off,env);}catch{}
@@ -87,9 +91,9 @@ export async function processEvent(eventId,env,{now=Date.now(),record,common}={}
       if((c.pref||'email')==='none'){p.settled='chose none';continue;}
       if(mail.has(name)&&!p.emailed){
         const w=lockEmailWords({label:event.label,unit:event.unit,done:event.done,to:record.to,who:event.who,at:event.at});
-        if(await sendStaffEmail(env,{name,email:c.email},w))p.emailed=now;else if(env.BREVO_API_KEY)waiting=true;
+        if(await sendStaffEmail(env,{name,email:c.email},w)){p.emailed=now;note(name,'email',true);}else if(env.BREVO_API_KEY){waiting=true;note(name,'email');}
       }
-      if(seen.has(name)){p.settled='seen';continue;}
+      if(seen.has(name)){p.settled='seen';note(name,'seen',true);continue;}
       // Turned this alert off on every phone: that is their choice.
       if(t.devices>0&&t.eligible===0){p.settled='turned off';continue;}
       // The person who made the change already knows. No text about their own tap.
@@ -97,6 +101,7 @@ export async function processEvent(eventId,env,{now=Date.now(),record,common}={}
       if(p.textId||p.textDue)continue;
       const noPhone=t.eligible-t.gone<=0,notTaken=!t.sent&&job.tries>=2,notSeen=t.sent&&now-event.at>TIMES.seen;
       if(noPhone||notTaken||notSeen){
+        if(t.devices===0)note(name,'no_phone');else if(notSeen)note(name,'not_seen');
         if(TEXT_PEOPLE.includes(name)&&texts!=='off'&&canText(env)&&textNumber(c.phone))p.textDue=true;
         else if(p.emailed||t.sent)p.settled=p.emailed?'email only':'sent, not confirmed';
       }
@@ -105,7 +110,9 @@ export async function processEvent(eventId,env,{now=Date.now(),record,common}={}
   const open=event.important&&STAFF.some(n=>!job.people[n].settled);
   job.tries++;job.leaseUntil=0;job.nextAt=now+WAIT[Math.min(job.tries,WAIT.length)-1]*MIN;
   if(!open&&!waiting)job.finished=now;
-  const saved=await put(path,job,env);if(!saved.ok)throw new Error('Alert progress was not saved');
+  // A day of trying is over and someone still was not reached.
+  if(open&&now+(job.nextAt-now)-event.at>TIMES.giveUp)for(const n of STAFF)if(!job.people[n].settled)note(n,'nobody');
+  await patch({['alertJobs/'+eventId]:job,...logChanges(facts,event,eventId,now)},env);
   return summary(job,event,tally);
 }
 function summary(job,event,tally){
@@ -135,7 +142,7 @@ async function runTexts(env,common,jobs,now){
   const texts=await newest('alertTexts',30,env);
   for(const [name,list] of Object.entries(due)){
     const id=String(now).padStart(14,'0')+'-'+name,changes={};
-    const text={name,at:now,tries:0,state:'new',events:Object.fromEntries(list.map(([e])=>[e,true])),message:textWords(list.map(([,j])=>j)),...(common.texts==='test'?{test:true}:{})};
+    const text={name,at:now,tries:0,state:'new',events:Object.fromEntries(list.map(([e])=>[e,true])),message:textWords(list.map(([,j])=>j)),units:list.map(([,j])=>j.unit),label:[...new Set(list.map(([,j])=>j.label))].join(', '),by:[...new Set(list.map(([,j])=>j.who))].join(', '),...(common.texts==='test'?{test:true}:{})};
     changes['alertTexts/'+id]=text;
     for(const [e] of list){changes['alertJobs/'+e+'/people/'+name+'/textDue']=null;changes['alertJobs/'+e+'/people/'+name+'/textId']=id;}
     await patch(changes,env);texts[id]=text;
@@ -146,6 +153,7 @@ async function runTexts(env,common,jobs,now){
     handled++;
     const settle=how=>Object.fromEntries(Object.keys(t.events||{}).map(e=>['alertJobs/'+e+'/people/'+t.name+'/settled',how]));
     const to=textNumber(common.config[t.test?'Kevin':t.name]?.phone);let changes={};
+    const log=(fact,ok)=>logChanges([{name:t.name,fact,ok}],{unit:(t.units||[]).join(', '),label:t.label,who:t.by},id,now);
     try{
       if(t.state==='new'){
         if(!to)throw new Error('no number');
@@ -154,17 +162,17 @@ async function runTexts(env,common,jobs,now){
         t.state='queued';t.batch=r.batch||null;t.queuedAt=now;t.nextAt=now+MIN;sent++;
       }else{
         const status=t.batch?await env.TEXTER.textStatus(t.batch):'unknown';
-        if(status==='sent'||status==='delivered'){t.state='sent';changes=settle('text');}
+        if(status==='sent'||status==='delivered'){t.state='sent';changes={...settle('text'),...log('text',true)};}
         else if(status==='failed'||status==='cancelled')throw new Error(status);
         else t.nextAt=now+2*MIN;
       }
     }catch(error){
       t.tries++;t.why=String(error?.message||'failed').slice(0,60);t.state=t.tries>=5?'failed':'new';t.nextAt=now+WAIT[Math.min(t.tries,WAIT.length)-1]*MIN;
-      if(t.state==='failed')changes=settle('not reached');
+      if(t.state==='failed')changes={...settle('not reached'),...log('nobody',false)};else if(t.tries===1)changes=log('text',false);
     }
     // Never fail quietly: Kevin hears about it once, by alert and email.
     if(!t.warned&&(t.state==='failed'||(t.state!=='sent'&&now-t.at>TIMES.warn))){
-      t.warned=now;try{await tellKevin(env,common,t.name+' has not been reached','StoreWell could not get this text to '+t.name+': '+t.message.split('\n').slice(1,-1).join('; ')+'. The texting phone may be off.');}catch{}
+      t.warned=now;if(t.state!=='failed')changes={...changes,...log('text_slow',false)};try{await tellKevin(env,common,t.name+' has not been reached','StoreWell could not get this text to '+t.name+': '+t.message.split('\n').slice(1,-1).join('; ')+'. The texting phone may be off.');}catch{}
     }
     await patch({...changes,['alertTexts/'+id]:t},env);
   }
@@ -172,9 +180,10 @@ async function runTexts(env,common,jobs,now){
 }
 // The once-a-minute check: find saved changes nobody was told about, and finish what is open.
 export async function runAlerts(env,{now=Date.now()}={}){
-  const state=await claim('alertState',env,old=>old&&(old.leaseUntil>now||now-(old.lastRun||0)<TIMES.gap)?null:{...old,startedAt:old?.startedAt||now,lastRun:now,leaseUntil:now+TIMES.lease});
+  const state=await claim('alertState',env,old=>old&&(old.leaseUntil>now||now-(old.lastRun||0)<TIMES.gap)?null:{...old,startedAt:old?.startedAt||now,stoppedFor:old?.lastRun&&now-old.lastRun>10*MIN?now-old.lastRun:0,lastRun:now,leaseUntil:now+TIMES.lease});
   if(!state)return {busy:true};
   let worked=0,texted=0;
+  if(state.stoppedFor)await patch(logChanges([{name:'StoreWell',fact:'stopped'}],{label:Math.round(state.stoppedFor/MIN)+' minutes'},'check',now),env).catch(()=>{});
   try{
     const [log,jobs]=await Promise.all([newest('lockLog',60,env),newest('alertJobs',60,env)]);
     // Changes from before this went live were already handled the old way.

@@ -155,3 +155,7 @@
 #sw-tablet .lock-status-menu .lock-ready input {appearance:auto;-webkit-appearance:checkbox;width:18px;height:18px;min-height:0;margin:0;padding:0;border:0;background:none;accent-color:#43f68a;flex:none}
 #sw-tablet .lock-status-menu .lock-note {border:0;border-radius:0;background:none;box-shadow:none;min-height:40px;padding:4px 0;color:#c8eeff;font:500 15px 'StoreWell Display',sans-serif!important;text-align:left;max-width:100%;overflow-wrap:anywhere}
 #sw-tablet .lock-status-menu .lock-note-input {flex:1 1 100%;min-width:0;min-height:40px;padding:4px 2px;font-size:15px!important}
+
+/* Dec 24 2026: alert log under History. Search keeps its own full line beside the three views. */
+#sw-tablet .history-tools label {flex:1 1 100%}
+#sw-tablet .alert-repeat {zoom:var(--ui)}

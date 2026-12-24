@@ -96,6 +96,19 @@ w=world({subs:{k:phone('Kevin','kevin')},log:{old:lock('A1','Rented','Lock It','
 w=world({subs:{k:phone('Kevin','kevin')},log:{e9:lock('A1','Rented','Lock It','Brad')}});
 await Promise.all([w.run(T0+MIN),processEvent('e9',w.env,{now:T0+MIN}),processEvent('e9',w.env,{now:T0+MIN}),w.run(T0+MIN)]);assert.equal(w.push.kevin,1);
 
+// 9b. The log keeps every failure and everything that reached Brad, each once, and spots repeats.
+{const {readAlertLog}=await import('../server/alert-log.js');const {onRequestGet}=await import('../functions/alert-log.js');
+const log={};for(let i=0;i<4;i++)log['z'+i]=lock('H'+(i+1),'Rented','Lock It','Kevin',T0+i);
+w=world({subs:{k:phone('Kevin','kevin'),m:phone('Mike','mike')},log});w.pushStatus.mike=500;
+for(let m=1;m<30;m+=2)await w.run(T0+m*MIN);
+const got=await readAlertLog(w.env,T0+30*MIN),of=(n,f)=>got.rows.filter(r=>r.name===n&&r.fact===f);
+assert.equal(of('Brad','no_phone').length,4,'Every miss is there once');assert.equal(of('Brad','email').length,4);assert(of('Brad','text').length>=1&&of('Brad','text').every(r=>r.ok));
+assert.equal(of('Mike','not_taken').length,4);assert(!got.rows.some(r=>r.ok&&r.name!=='Brad'),'Only Brad\'s good ones are kept');
+assert.deepEqual(got.repeats.find(r=>r.name==='Brad'),{name:'Brad',why:'No phone signed up',times:4});
+assert.equal(of('Brad','text')[0].what,'Texted');assert(of('Brad','text').flatMap(r=>r.unit.split(', ')).includes('H1'));
+assert.equal((await onRequestGet({env:w.env,request:new Request('https://storewell.test/alert-log')})).status,401,'Staff only');
+await w.run(T0+200*MIN);assert((await readAlertLog(w.env)).rows.some(r=>r.fact==='stopped'),'A stopped check is logged');}
+
 // 10. A stranger cannot make up an alert or send a report.
 const NOW=Date.now();w=world({subs:{k:phone('Kevin','kevin')},started:NOW-DAY(),log:{ok:lock('A1','Rented','Lock It','Brad',NOW)}});
 const post=(d,h={})=>onRequestPost({env:w.env,request:new Request('https://storewell.test/notify',{method:'POST',headers:h,body:JSON.stringify(d)})});

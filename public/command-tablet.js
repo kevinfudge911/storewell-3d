@@ -224,13 +224,30 @@ const boardZoom=window.StoreWellLockUI.zoomBoard(page,{reflow:lockChoices.reflow
   const dateText=r=>Number(r.t)>=86400000?new Date(Number(r.t)).toLocaleString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):'Unverified date · original timestamp '+String(r.t??'not recorded');
   function historyRows(rows){return rows.map(r=>['email','login'].includes(r.type)?`<article class="history-row"><span class="history-icon">${icon(r.type==='email'?'chat':'team')}</span><div><strong>${escape(r.label||r.type)}</strong><p>${escape(status(r.from))} → ${escape(status(r.to||r.status))}</p><small>${escape(r.who||r.staff||'Staff')} · ${escape(dateText(r))} CT</small></div></article>`:`<article class="history-row history-lock-row" data-history-record="${escape(r.id)}"><div class="history-change"><strong class="history-unit">${escape(r.label?'Unit '+r.label:'Unit not recorded')}</strong>${window.StoreWellLockUI.transition(r.label||'?',r.from,r.to||r.status)}<p class="history-status-text">${escape(status(r.from))} → ${escape(status(r.to||r.status))}</p></div><small>${escape(r.who||r.staff||'Staff')} · ${escape(dateText(r))} CT</small></article>`).join('')||'<p class="empty-state">No saved changes match.</p>';}
   function showHistory(unitQuery=''){
-    show('history',title('THE COMPLETE RECORD','History.','Every saved change, from the beginning. Dates shown in Central time.')+`<div class="history-tools"><label><span>Unit or staff</span><input data-history-search type="search" placeholder="Search saved history…" value="${escape(unitQuery)}"></label><div class="history-order" role="group" aria-label="History order"><button data-history-order="newest" aria-pressed="true">Newest first</button><button data-history-order="oldest" aria-pressed="false">From day one</button></div><div class="history-order" role="group" aria-label="Activity"><button data-history-type="locks" aria-pressed="true">Lock changes</button><button data-history-type="all" aria-pressed="false">All activity</button></div></div><div class="history-summary"><span data-history-state role="status"></span><button data-action="refresh-history">${icon('center')}Refresh</button><a data-history-backup>${icon('download')}Full backup</a></div><p data-history-count class="muted"></p><div data-history-list></div>`);
+    show('history',title('THE COMPLETE RECORD','History.','Every saved change, from the beginning. Dates shown in Central time.')+`<div class="history-tools"><label><span>Unit or staff</span><input data-history-search type="search" placeholder="Search saved history…" value="${escape(unitQuery)}"></label><div class="history-order" role="group" aria-label="History order"><button data-history-order="newest" aria-pressed="true">Newest first</button><button data-history-order="oldest" aria-pressed="false">From day one</button></div><div class="history-order" role="group" aria-label="Activity"><button data-history-type="locks" aria-pressed="true">Lock changes</button><button data-history-type="all" aria-pressed="false">All activity</button><button data-history-type="alerts" aria-pressed="false">Alerts</button></div></div><div class="history-summary"><span data-history-state role="status"></span><button data-action="refresh-history">${icon('center')}Refresh</button><a data-history-backup>${icon('download')}Full backup</a></div><p data-history-count class="muted"></p><div data-history-list></div>`);
     page.querySelector('[data-history-search]').addEventListener('input',drawHistory);
-    for(const attr of ['data-history-order','data-history-type'])page.querySelectorAll('['+attr+']').forEach(b=>b.addEventListener('click',()=>{page.querySelectorAll('['+attr+']').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));drawHistory();}));
+    for(const attr of ['data-history-order','data-history-type'])page.querySelectorAll('['+attr+']').forEach(b=>b.addEventListener('click',()=>{page.querySelectorAll('['+attr+']').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));if(b.dataset.historyType==='alerts')loadAlertLog();else drawHistory();}));
     drawHistory();watchHistory();
+  }
+  // Dec 24 2026 (Kevin): what alerts failed and what reached Brad, so repeat problems get fixed.
+  let alertLog=null,alertLogState='';
+  async function loadAlertLog(){
+    if(!alertLog)alertLogState='Loading alerts…';drawHistory();
+    try{const r=await fetch('/alert-log',{cache:'no-store',signal:AbortSignal.timeout(15000)}),d=await r.json();if(!r.ok)throw new Error(d.error);alertLog=d;alertLogState='';}
+    catch{alertLogState='Alerts could not connect. Select Refresh to retry.';}
+    drawHistory();
+  }
+  function drawAlertLog(target,q,oldest){
+    const rows=(alertLog?.rows||[]).filter(r=>norm(r.unit+' '+r.name).includes(q));if(oldest)rows.reverse();
+    const again=(alertLog?.repeats||[]).map(r=>`<p class="history-status-text alert-repeat"><strong>Keeps happening:</strong> ${escape(r.name)} · ${escape(r.why)} · ${Number(r.times)} times in 2 weeks</p>`).join('');
+    target.innerHTML=again+(rows.map(r=>`<article class="history-row history-lock-row" data-alert-ok="${r.ok?'yes':'no'}"><div class="history-change"><strong class="history-unit">${escape(r.unit?'Unit '+r.unit:'StoreWell')}</strong><p class="history-status-text"><strong>${r.ok?'✓':'✕ Failed'}</strong> ${escape(r.name)} · ${escape(r.what)}</p></div><small>${escape([r.label,r.by].filter(Boolean).join(' · '))}<br>${escape(dateText({t:r.at}))} CT</small></article>`).join('')||(alertLogState?'':'<p class="empty-state">Nothing logged yet.</p>'));
+    const failed=rows.filter(r=>!r.ok).length;
+    page.querySelector('[data-history-count]').textContent=alertLog?`${failed} failed · ${rows.length-failed} sent to Brad`:'';
+    page.querySelector('[data-history-state]').textContent=alertLogState;
   }
   function drawHistory(){
     const target=page.querySelector('[data-history-list]');if(!target)return;
+    if(page.querySelector('[data-history-type=alerts]').getAttribute('aria-pressed')==='true')return drawAlertLog(target,norm(page.querySelector('[data-history-search]').value),page.querySelector('[data-history-order=oldest]').getAttribute('aria-pressed')==='true');
     const q=norm(page.querySelector('[data-history-search]').value),all=page.querySelector('[data-history-type=all]').getAttribute('aria-pressed')==='true',oldest=page.querySelector('[data-history-order=oldest]').getAttribute('aria-pressed')==='true';
     const records=sortedHistory(),rows=records.filter(r=>(all||!['email','login'].includes(r.type))&&norm((r.label||r.unit||'')+' '+(r.who||r.staff||'')).includes(q));
     rows.sort((a,b)=>{const da=+a.t>=86400000,db=+b.t>=86400000;return da!==db?da?-1:1:oldest?(+a.t||0)-(+b.t||0):(+b.t||0)-(+a.t||0);});
@@ -272,7 +289,7 @@ const boardZoom=window.StoreWellLockUI.zoomBoard(page,{reflow:lockChoices.reflow
     if(a==='all-locks'){filter='all';query='';lockView='board';return showLocks();}
     if(a==='property-map'){filter='all';query='';lockView='map';return showLocks();}
     if(a==='unit-history')return showHistory(selectedUnit);
-    if(a==='refresh-history')return watchHistory(true);
+    if(a==='refresh-history')return page.querySelector('[data-history-type=alerts]')?.getAttribute('aria-pressed')==='true'?loadAlertLog():watchHistory(true);
     if(a==='staff-report'||a==='send-report')return window.__swSaveReport?.({auto:true});
     if(a==='alerts')return openTool('Push notifications',()=>{if(!window.__swBellTap)throw new Error('Push controls are still loading. Please try Notifications again.');return window.__swBellTap({embedded:true});},'#sw-pref-panel');
     if(a==='rounds')return openTool('Rounds checklist',()=>window.__swRounds?.(),'#sw-rounds-modal');
