@@ -273,3 +273,7 @@ for reports, so a staff member without a working push device got nothing.
 - Test: scripts/check-server-alerts.mjs.
 - Opening StoreWell renews the 30-day staff sign-in (`/staff-session` GET), so an active phone is never signed out.
 - Alert log (Kevin's ask): `alertLog/` in Firebase keeps every alert that failed for anyone and everything that reached Brad. Shown on the tablet under History > Alerts (`/alert-log`, staff only), with "Keeps happening" for anything that fails 3 or more times in 2 weeks. `server/alert-log.js`.
+
+## December 24 2026 live lot (people and moving trucks)
+- `public/lot-life.js`: pretend visitors stroll, pull up in a made-up "Haul-A-Lot" truck, roll up a door and unload; at a red (Late) unit they tug the door, scratch their head, kick it and peel out in dust and gravel. Picture only: it never writes a status, history or `rec.open`, so real locks and where the player may walk are untouched.
+- Red scenes only use units that are red, unloading only green ones, closest to the player. It pauses with the tablet open or the app hidden, stays off with reduced motion, and `__swLotLife.set(false)` turns it off on that device.
