@@ -163,9 +163,11 @@
   }
   const inYard=p=>p.z<11&&p.x>-39&&p.x<46;
   const front=(d,out)=>({x:d.at.x+d.n[0]*out,z:d.at.z+d.n[1]*out});
+  // Two trucks never share a parking spot: a door is free only when no other visit parks near it.
+  const roomFor=d=>!running.some(r=>r.door&&Math.hypot(r.door.park.x-d.park.x,r.door.park.z-d.park.z)<13);
   function choose(kind){
     const me=app[{walk:'walker',drive:'car',fly:'flyer',ufo:'ufo'}[app.mode]]||app.walker,p=me.g.position,busy=new Set(running.map(r=>r.door));
-    const list=doors().filter(d=>{return !busy.has(d)&&!d.rec.open&&(kind==='red'?isRed(d):status(d)==='green');});
+    const list=doors().filter(d=>{return !busy.has(d)&&(kind==='walk'||roomFor(d))&&!d.rec.open&&(kind==='red'?isRed(d):status(d)==='green');});
     list.sort((a,b)=>Math.hypot(a.at.x-p.x,a.at.z-p.z)-Math.hypot(b.at.x-p.x,b.at.z-p.z));
     return pick(list.slice(0,6)); // near whoever is looking
   }
@@ -267,7 +269,7 @@
     const look=me.look,all=doors(),start=pick(all),p=person(look),s=front(start,3);p.g.position.set(s.x,0,s.z);me.people.push(p);
     for(;;){
       if(!BUSY[hour()]){yield* walk(p,app._computePath({x:p.g.position.x,z:p.g.position.z},{x:15,z:9}).slice(1),1.4);p.phone=false;S.gate=p;yield* walk(p,[GATE,{x:15,z:24},{x:60,z:27}],1.4);S.gate=null;return;}
-      const d=choose('green')||pick(all),to=front(d,2.4);p.phone=Math.random()<.3;
+      const d=choose('walk')||pick(all),to=front(d,2.4);p.phone=Math.random()<.3;
       yield* walk(p,app._computePath({x:p.g.position.x,z:p.g.position.z},to).slice(1),rnd(1.15,1.5));p.phone=false;
       yield* face(p,d.at.x,d.at.z);yield* wait(p,rnd(1.5,3),{hx:-.12});
       yield* pick([()=>wait(p,2.2,k=>({Rx:-2.5,Rz:-.35,Re:-.5+Math.sin(k*9)*.35})),()=>wait(p,2.5,{Rx:-.75,Re:-1.35,hx:.35}),()=>wait(p,2,{Lz:.5,Rz:-.5,Le:-1.35,Re:-1.35,Lx:.35,Rx:.35})])();
@@ -296,7 +298,7 @@
     if(walkers<(busy>.5?2:1)&&S.clock>(S.walkNext||0)){start('stroll',pick(LOOKS));S.walkNext=S.clock+rnd(15,50);}
     if(S.clock>S.next&&trucks<2){
       // Paid up? The one who got locked out comes right back.
-      const back=[...S.out].find(([d])=>status(d)==='green'&&!d.rec.open&&!running.some(r=>r.door===d));
+      const back=[...S.out].find(([d])=>status(d)==='green'&&!d.rec.open&&roomFor(d));
       if(back){S.out.delete(back[0]);start('unload',null,back[0],[back[1],pick(LOOKS.filter(l=>l!==back[1]))]);}
       else{const x=Math.random(),kind=x<.38?'redLock':x<.75?'unload':'moveOut';start(kind)||start('unload');}
       S.next=S.clock+rnd(18,45)/busy;
