@@ -71,8 +71,8 @@
         const gw=glassZ-z1,gz=glassZ-z2-gw/2,gx=s*(glassX-x),h=roof-belt;box(g,.02,h-.1,gw-.08,'#1b252d',gx,belt+h/2-.03,gz,{gloss:true});box(g,.035,.05,gw,c,gx,roof-.05,gz,{gloss:true});box(g,.035,h,.05,c,gx,belt+h/2,-w+.025,{gloss:true});});}
       v.seat=(z1+z2)/2-.12;
     }
-    function vehicle(kind=pick(['sedan','suv','van','pickup','pickup']),cargo=true){
-      const k=SHAPE[kind],g=new T.Group(),b=new T.Group(),c=pick(PAINT),W=k.w;g.add(b);
+    function vehicle(kind=pick(['sedan','suv','van','pickup','pickup']),cargo=true,color=null){
+      const k=SHAPE[kind],g=new T.Group(),b=new T.Group(),c=color||pick(PAINT),W=k.w;g.add(b);
       side(b,k.body,W,c,{gloss:true});side(b,k.top,W-.16,'#1b252d',{gloss:true,bevel:.04});
       box(b,W-.3,.05,k.r[1]-k.r[0]+.06,c,0,k.roof-.01,(k.r[0]+k.r[1])/2,{gloss:true});
       const post=(z1,y1,z2,y2,t=.07)=>{const l=Math.hypot(z2-z1,y2-y1);for(const s of [1,-1])box(b,.05,l,t,c,s*(W/2-.1),(y1+y2)/2,(z1+z2)/2,{rx:Math.atan2(z2-z1,y2-y1),gloss:true});};
@@ -85,7 +85,7 @@
       if(kind==='pickup'){box(b,W-.02,.04,2.3,'#2b2e33',0,.8,-1.6);for(const s of [1,-1])box(b,.08,.42,2.32,c,s*(W/2-.05),1,-1.6,{gloss:true});}
       hole(b,kind,W);fuse(b);
       const wheels=[];for(const z of [k.front,k.back])for(const s of [1,-1]){const w=tire(g);w.position.set(s*(W/2-.1),.35,z);wheels.push(w);}
-      const v={g,b,wheels,kind,len:k.len,w:W,h:0,v:0,items:[],tail:-tail+.5,wr:.35};
+      const v={g,b,wheels,kind,color:c,len:k.len,w:W,h:0,v:0,items:[],tail:-tail+.5,wr:.35};
       v.parts={};{const zf=mid+.98>t[1][0]?mid+.8:mid+.98;doors(v,b,{x:W/2+.012,z1:mid,z2:zf,low:.5,belt:t[1][1]+.02,roof:k.roof-.04,glassX:W/2-.045,glassZ:Math.min(zf,k.r[1]+.1),c});}
       v.parts.hatch=kind==='sedan'?hinge(b,0,1.1,-1.5,'x',1.15,g=>{box(g,W-.14,.035,.78,c,0,-.045,-.38,{rx:-.108,gloss:true});box(g,W-.86,.24,.035,c,0,-.21,-.84,{gloss:true});box(g,.3,.05,.03,'#c5c8cc',0,-.12,-.86);})
         :kind==='pickup'?hinge(b,0,.8,-2.74,'x',-1.5,g=>{box(g,W-.3,.42,.07,c,0,.21,0,{gloss:true});box(g,.26,.06,.03,'#2b2e33',0,.3,-.045);})
@@ -155,6 +155,6 @@
       }
       return fuse(g);
     }
-    return {fuse,thing,vehicle,trailer,room,strap,pick,hinge,swing,doors,KINDS:Object.keys(MAKE)};
+    return {PAINT,fuse,thing,vehicle,trailer,room,strap,pick,hinge,swing,doors,KINDS:Object.keys(MAKE)};
   };
 })();

@@ -5,7 +5,7 @@
    Picture only: this never changes a lock, a saved status, history, or who may walk through a door. */
 (()=>{
   'use strict';
-  let T,Kit,app,scene,S,actors=[],running=[],last=0;
+  let T,Kit,Road,app,scene,S,actors=[],running=[],last=0;
   const rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)],clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const ease=t=>t*t*(3-2*t),turn=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
   const NORMAL={E:[1,0],W:[-1,0],N:[0,-1],S:[0,1]};
@@ -65,50 +65,61 @@
     else Object.assign(o,{Lx:s*a*.9,Rx:-s*a*.9,Le:-.25,Re:-.25,bx:mad?.12:.03});
     return o;
   }
+  function aside(p,t,dt){
+    const q=p.g.position,rx=Math.cos(t.h),rz=-Math.sin(t.h),s=(p.side??=((q.x-t.g.position.x)*rx+(q.z-t.g.position.z)*rz)<0?-1:1);
+    for(const k of [s,-s]){const x=q.x+rx*k*1.2*dt,z=q.z+rz*k*1.2*dt;if(app._ptBlocked({x:x+rx*k*.2,y:0,z:z+rz*k*.2},.3,{})||Road.inside(x,z,.25)&&!Road.inside(q.x,q.z,.25)){p.side=-k;continue;}q.x=x;q.z=z;p.h+=turn(p.h,Math.atan2(rx*k,rz*k))*Math.min(1,dt*6);p.g.rotation.y=p.h;p.phase+=dt*5;pose(p,stride(p,1.2),dt,16);return;}
+  }
   function* wait(p,time,o={}){for(let t=0;t<time;){const dt=yield;t+=dt;pose(p,typeof o==='function'?o(t):o,dt);}}
   function* face(p,x,z){const h=Math.atan2(x-p.g.position.x,z-p.g.position.z);while(Math.abs(turn(p.h,h))>.05){const dt=yield;p.h+=clamp(turn(p.h,h),-4.5*dt,4.5*dt);p.g.rotation.y=p.h;p.phase+=dt*6;pose(p,stride(p,.6),dt);}}
+  // How high the ramp or the truck floor is under somebody's feet.
+  function deck(t,q){const dx=q.x-t.g.position.x,dz=q.z-t.g.position.z,a=dx*Math.sin(t.h)+dz*Math.cos(t.h),b=Math.abs(dx*Math.cos(t.h)-dz*Math.sin(t.h));return b>1.05?0:.79*clamp((a+5.15)/2,0,1);}
   function* walk(p,pts,speed=1.35,mad=false){
     for(const q of pts)for(;;){
       const dx=q.x-p.g.position.x,dz=q.z-p.g.position.z,d=Math.hypot(dx,dz);if(d<.08)break;
       const dt=yield,h=Math.atan2(dx,dz),t=turn(p.h,h);p.h+=clamp(t,-6*dt,6*dt);p.g.rotation.y=p.h;
-      const step=Math.min(d,speed*dt*clamp(1.15-Math.abs(t)*.6,.1,1));p.g.position.x+=dx/d*step;p.g.position.z+=dz/d*step;
+      const step=Math.min(d,speed*dt*clamp(1.15-Math.abs(t)*.6,.1,1));let mx=dx/d*step,mz=dz/d*step;
+      if((p.held||0)<9&&Road.rolling(p.g.position.x+dx/d*.6,p.g.position.z+dz/d*.6)&&!Road.rolling(p.g.position.x,p.g.position.z)){p.held=(p.held||0)+dt;pose(p,p.carry?CARRY:{hy:.5},dt);continue;}
+      if(p.held)p.held=Math.max(0,p.held-dt*.5);
+      if(p.free){p.slow=(p.slow||0)+dt;if(p.slow>70||Road.inside(q.x,q.z,.3)&&d<4){p.slow=0;break;}const b=Road.inside(p.g.position.x+mx,p.g.position.z+mz,.4);if(b){const lat=(p.g.position.x-b.x)*b.c-(p.g.position.z-b.z)*b.s,s=(p.dodge??=lat<0?-1:1)*speed*dt;mx=b.c*s;mz=-b.s*s;}else p.dodge=undefined;}
+      p.g.position.x+=mx;p.g.position.z+=mz;p.g.position.y=p.deck?deck(p.deck,p.g.position):0;
       p.phase+=speed*dt*4.4;pose(p,stride(p,speed,mad),dt,16);
     }
   }
 
   /* ---------- the truck (a made-up rental company) ---------- */
-  function sideArt(){
+  const FLEET=[['#b3221d','HAUL-A-LOT'],['#1f5f8b','MOVE-IT-MIKE'],['#2f7d4f','BOX AND GO'],['#c9781a','EASY LOAD']];
+  function sideArt([red,name]){
     const c=document.createElement('canvas');c.width=1024;c.height=512;const x=c.getContext('2d');
-    x.fillStyle='#f3f1ec';x.fillRect(0,0,1024,512);x.fillStyle='#b3221d';x.beginPath();x.moveTo(0,512);x.lineTo(0,398);x.quadraticCurveTo(520,470,1024,300);x.lineTo(1024,512);x.fill();
+    x.fillStyle='#f3f1ec';x.fillRect(0,0,1024,512);x.fillStyle=red;x.beginPath();x.moveTo(0,512);x.lineTo(0,398);x.quadraticCurveTo(520,470,1024,300);x.lineTo(1024,512);x.fill();
     x.fillStyle='#23262b';x.beginPath();x.moveTo(0,512);x.lineTo(0,452);x.quadraticCurveTo(560,506,1024,376);x.lineTo(1024,512);x.fill();
-    x.fillStyle='#23262b';x.font='italic 900 128px "Arial Black",Arial';x.textAlign='center';x.fillText('HAUL-A-LOT',512,190);
-    x.fillStyle='#b3221d';x.font='700 50px Arial';x.fillText('MOVING TRUCKS',512,268);
+    x.fillStyle='#23262b';x.font='italic 900 128px "Arial Black",Arial';x.textAlign='center';x.fillText(name,512,190,960);
+    x.fillStyle=red;x.font='700 50px Arial';x.fillText('MOVING TRUCKS',512,268);
     const t=new T.CanvasTexture(c);t.anisotropy=4;return t;
   }
-  function truck(){
-    const g=new T.Group(),b=new T.Group();g.add(b);S.art??=sideArt();
+  function truck(co=(k=>FLEET.find(f=>f[0]===k))(rare(FLEET.map(f=>f[0]),'color'))){
+    const g=new T.Group(),b=new T.Group();g.add(b);S.sides??={};const red=co[0];
     const white=mat('#f3f1ec',{roughness:.5}),dark=mat('#23262b'),glass=mat('#1a2630',{roughness:.12,metalness:.4}),chrome=mat('#b9bdc2',{roughness:.3,metalness:.8});
     mesh(new T.BoxGeometry(2,.22,6.4),dark,0,.62,0,b);
     // cargo box, open at the back
-    const art=S.side??=new T.MeshStandardMaterial({map:S.art,roughness:.55}),H=2.35,L=4.2,W=2.2,y=.74+H/2,z=-1.05;
+    const art=S.sides[red]??=new T.MeshStandardMaterial({map:sideArt(co),roughness:.55}),H=2.35,L=4.2,W=2.2,y=.74+H/2,z=-1.05;
     for(const s of [1,-1]){const w=mesh(new T.PlaneGeometry(L,H),art,s*W/2,y,z,b);w.rotation.y=s*Math.PI/2;w.castShadow=true;mesh(new T.PlaneGeometry(L,H),mat('#8d8a82'),s*(W/2-.03),y,z,b).rotation.y=-s*Math.PI/2;}
     mesh(new T.BoxGeometry(W,.06,L),white,0,.74+H,z,b).castShadow=true;mesh(new T.BoxGeometry(W,.06,L),mat('#6b5c48'),0,.76,z,b);mesh(new T.BoxGeometry(W,H,.05),white,0,y,z+L/2,b);
     const load=new T.Group();b.add(load);for(let i=0;i<9;i++){const s=rnd(.45,.62);mesh(new T.BoxGeometry(s,s,s),mat(pick(['#b98a56','#a87a48','#c49a68'])),-.7+(i%3)*.68,.8+s/2+Math.floor(i/6)*.56,-2.1+(Math.floor(i/3)%2)*.8,load);}
     const back=mesh(new T.PlaneGeometry(W-.08,H-.06),S.roll??=new T.MeshStandardMaterial({map:app.rollupTex(),roughness:.7}),0,y,z-L/2-.01,b);back.rotation.y=Math.PI;
     // cab
     const sh=new T.Shape();sh.moveTo(1.12,.5);sh.lineTo(3.2,.5);sh.lineTo(3.24,1.22);sh.lineTo(2.55,1.42);sh.lineTo(1.98,2.28);sh.lineTo(1.12,2.34);sh.closePath();
-    const cab=mesh(new T.ExtrudeGeometry(sh,{depth:1.92,bevelEnabled:true,bevelSize:.05,bevelThickness:.05,bevelSegments:2}),mat('#b3221d',{roughness:.35,metalness:.2}),.96,0,0,b);cab.rotation.y=-Math.PI/2;cab.castShadow=true;
+    const cab=mesh(new T.ExtrudeGeometry(sh,{depth:1.92,bevelEnabled:true,bevelSize:.05,bevelThickness:.05,bevelSegments:2}),mat(red,{roughness:.35,metalness:.2}),.96,0,0,b);cab.rotation.y=-Math.PI/2;cab.castShadow=true;
     const ws=mesh(new T.PlaneGeometry(1.76,.94),glass,0,1.87,2.33,b);ws.rotation.x=-.585;
     for(const s of [1,-1]){const w=mesh(new T.PlaneGeometry(.72,.52),glass,s*1.025,1.86,1.62,b);w.rotation.y=s*Math.PI/2;mesh(new T.BoxGeometry(.06,.34,.18),dark,s*1.2,1.72,2.24,b);}
     mesh(new T.BoxGeometry(2.05,.24,.2),chrome,0,.55,3.3,b);mesh(new T.BoxGeometry(1.1,.3,.05),dark,0,.95,3.29,b);
     for(const s of [1,-1]){mesh(new T.BoxGeometry(.32,.2,.06),mat('#fff7dc',{emissive:'#ffefb0',emissiveIntensity:.7}),s*.76,.95,3.3,b);mesh(new T.BoxGeometry(.16,.3,.05),mat('#c01f1a',{emissive:'#ff2a1d',emissiveIntensity:.5}),s*.98,.86,-3.2,b);}
     const wheels=[];for(const wz of [2.25,-2])for(const s of [1,-1]){const w=new T.Group();w.position.set(s*.94,.43,wz);g.add(w);const t=mesh(new T.CylinderGeometry(.43,.43,.3,20),mat('#17181a',{roughness:.95}),0,0,0,w);t.rotation.z=Math.PI/2;t.castShadow=true;const r=mesh(new T.CylinderGeometry(.23,.23,.32,6),chrome,0,0,0,w);r.rotation.z=Math.PI/2;wheels.push(w);}
     const ramp=mesh(new T.BoxGeometry(.95,.05,2.1),chrome,0,.4,-4.12,b);ramp.rotation.x=-.375;ramp.visible=false;
-    Kit.fuse(ramp);wheels.forEach(w=>Kit.fuse(w));for(const s of [1,-1])mesh(new T.BoxGeometry(.01,1.5,.86),mat('#14171b'),s*1.016,1.38,1.68,b);scene.add(g);return cabDoors({g,b,wheels,back,load,ramp,h:0,v:0,back0:back.position.y,H,len:6.5,truck:true});
+    Kit.fuse(ramp);wheels.forEach(w=>Kit.fuse(w));for(const s of [1,-1])mesh(new T.BoxGeometry(.01,1.5,.86),mat('#14171b'),s*1.016,1.38,1.68,b);scene.add(g);return cabDoors({g,b,wheels,back,load,ramp,h:0,v:0,back0:back.position.y,H,len:6.7,truck:true,color:red});
   }
   function backDoor(t,open){const s=1-.94*open;t.back.scale.y=s;t.back.position.y=t.back0+(t.H-.06)*(1-s)/2;}
   // cab doors for the moving truck
-  function cabDoors(t){t.parts={};Kit.doors(t,t.b,{x:1.02,z1:1.22,z2:2.16,low:.62,belt:1.56,roof:2.22,glassX:1.035,glassZ:1.98,c:'#b3221d'});return t;}
+  function cabDoors(t){t.parts={};Kit.doors(t,t.b,{x:1.02,z1:1.22,z2:2.16,low:.62,belt:1.56,roof:2.22,glassX:1.035,glassZ:1.98,c:t.color});return t;}
   function place(t){
     t.g.rotation.y=t.h;const r=t.trailer;if(!r)return;
     // the trailer's wheels follow where the hitch pulls them
@@ -116,12 +127,6 @@
     if(!r.set){r.ax=hx-Math.sin(t.h)*r.back;r.az=hz-Math.cos(t.h)*r.back;r.set=true;}
     const dx=hx-r.ax,dz=hz-r.az,d=Math.hypot(dx,dz)||1,h=Math.atan2(dx,dz),b=clamp(turn(t.h,h),-1.15,1.15);r.h=t.h+b;
     r.ax=hx-Math.sin(r.h)*r.back;r.az=hz-Math.cos(r.h)*r.back;r.g.position.set(hx,0,hz);r.g.rotation.y=r.h;r.wheels.forEach(w=>w.rotation.x+=t.v*.0016/.35*10);
-  }
-  // Somebody in the way? Wait for them, but never forever.
-  function ahead(t){
-    const f={x:Math.sin(t.h),z:Math.cos(t.h)};let near=99;
-    for(const o of S.cars){if(o===t||o.parked)continue;const dx=o.g.position.x-t.g.position.x,dz=o.g.position.z-t.g.position.z,a=dx*f.x+dz*f.z,c=Math.abs(dx*f.z-dz*f.x);if(a>0&&a<11&&c<1.9)near=Math.min(near,a-(o.len||6.4)/2-3.4);}
-    return near;
   }
   // Keep a path off parked vehicles, on the side away from their wall.
   function clear(pts,room=2.75){
@@ -131,27 +136,6 @@
     const moved=out.map((q,i)=>{if(!i||i===out.length-1)return q;let x=q.x,z=q.z;for(const c of parked){const f={x:Math.sin(c.h),z:Math.cos(c.h)},dx=x-c.g.position.x,dz=z-c.g.position.z,al=dx*f.x+dz*f.z,half=(c.len||6.4)/2+2.2,back=half+(c.trailer?4.2:0);if(al>half||al<-back)continue;const n=c.door.n,off=dx*n[0]+dz*n[1];if(off>-3&&off<room){const m=room-off;x+=n[0]*m;z+=n[1]*m;hit=true;}}return app._ptBlocked({x,y:0,z},.9,{})?q:{x,z};});
     if(!hit)return pts;for(let k=0;k<2;k++)for(let i=1;i<moved.length-1;i++)moved[i]={x:(moved[i-1].x+moved[i].x*2+moved[i+1].x)/4,z:(moved[i-1].z+moved[i].z*2+moved[i+1].z)/4};return moved;
   }
-  function* drive(t,pts,top=7,{stop=true,mad=false}={}){
-    // round the corners so it steers instead of snapping
-    const path=round([{x:t.g.position.x,z:t.g.position.z},...pts]);let total=0;for(let i=1;i<path.length;i++)total+=Math.hypot(path[i].x-path[i-1].x,path[i].z-path[i-1].z);
-    let i=1,gone=0,held=0;
-    while(i<path.length){
-      const dt=yield,left=total-gone,bend=Math.abs(turn(t.h,Math.atan2(path[Math.min(i+3,path.length-1)].x-t.g.position.x,path[Math.min(i+3,path.length-1)].z-t.g.position.z)));
-      let want=Math.min(top*clamp(1-bend*.75,.28,1),stop?Math.max(.5,left*1.1):99);const room=held>7?99:ahead(t);if(room<5){want=Math.min(want,Math.max(0,room*1.2));if(t.v<.4)held+=dt;}else if(held>7&&(held+=dt)>11)held=0;t.v+=clamp(want-t.v,-7*dt,(mad?9:3)*dt);let step=t.v*dt;
-      while(step>0&&i<path.length){const dx=path[i].x-t.g.position.x,dz=path[i].z-t.g.position.z,d=Math.hypot(dx,dz);if(d<=step){t.g.position.x=path[i].x;t.g.position.z=path[i].z;step-=d;gone+=d;i++;}else{t.g.position.x+=dx/d*step;t.g.position.z+=dz/d*step;gone+=step;step=0;const h=Math.atan2(dx,dz);t.h+=turn(t.h,h)*(1-Math.exp(-dt*6));}}
-      if(mad&&t.v<8){dust(t,2);t.b.rotation.z=Math.sin(gone*2.2)*.035;}else t.b.rotation.z*=.9;
-      t.b.rotation.x=clamp((want-t.v)*-.006,-.03,.03);t.wheels.forEach(w=>w.rotation.x+=t.v*dt/(t.wr||.43));place(t);
-    }
-    t.v=stop?0:t.v;
-  }
-  function round(p){
-    const out=[p[0]];
-    for(let i=1;i<p.length-1;i++){const a=p[i-1],b=p[i],c=p[i+1],la=Math.hypot(a.x-b.x,a.z-b.z),lc=Math.hypot(c.x-b.x,c.z-b.z),r=Math.min(3.2,la/2,lc/2);if(r<.2){out.push(b);continue;}
-      const s={x:b.x+(a.x-b.x)/la*r,z:b.z+(a.z-b.z)/la*r},e={x:b.x+(c.x-b.x)/lc*r,z:b.z+(c.z-b.z)/lc*r};
-      for(let k=0;k<=6;k++){const t=k/6,u=1-t;out.push({x:u*u*s.x+2*u*t*b.x+t*t*e.x,z:u*u*s.z+2*u*t*b.z+t*t*e.z});}}
-    out.push(p[p.length-1]);return out;
-  }
-
   /* ---------- dust and gravel ---------- */
   function makeDust(){
     const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),r=x.createRadialGradient(32,32,2,32,32,31);r.addColorStop(0,'rgba(190,172,142,.8)');r.addColorStop(.6,'rgba(190,172,142,.35)');r.addColorStop(1,'rgba(190,172,142,0)');x.fillStyle=r;x.fillRect(0,0,64,64);
@@ -173,34 +157,40 @@
 
   /* ---------- doors ---------- */
   function doors(){
-    return S.doors??=app.doorways.filter(d=>d.rec?.panel&&d.w>=2&&NORMAL[d.face]).map(d=>{
+    return S.doors??=app.doorways.filter(d=>(d.rec?.panel||d.rec?.swing)&&NORMAL[d.face]).map(d=>{
       const n=NORMAL[d.face],along=d.face==='E'||d.face==='W',at=along?{x:d.fixed,z:d.a}:{x:d.a,z:d.fixed};
       const lock=Object.values(app._locks).find(l=>l.face===d.face&&Math.hypot(l.pos.x-at.x,l.pos.z-at.z)<.6);if(!lock)return null;
       // the truck parks beside the door, along the lane, back end toward it
-      for(const s of [1,-1])for(const out of [5.2,4.4,3.7]){
+      const ways=[];for(const s of [1,-1])for(const out of [3.6,4,3.3]){if(ways.some(q=>q.s===s))continue;
         const dir=along?{x:0,z:s}:{x:s,z:0},c={x:at.x+n[0]*out+dir.x*5.2,z:at.z+n[1]*out+dir.z*5.2};let ok=true;
         for(let k=-4.4;k<=3.8&&ok;k+=.8)for(const w of [-1.3,1.3])if(app._ptBlocked({x:c.x+dir.x*k+dir.z*w,y:0,z:c.z+dir.z*k+dir.x*w},.1,{})){ok=false;break;}
-        if(ok&&inYard(c))return {rec:d.rec,lock,label:lock.label,at,n,w:d.w,depth:Math.min(d.depth||3,3.4),park:c,dir,h:Math.atan2(dir.x,dir.z)};
+        if(ok&&inYard(c))ways.push({s,park:c,dir,h:Math.atan2(dir.x,dir.z)});
       }
-      return null;
+      return ways.length?{rec:d.rec,lock,label:lock.label,at,n,w:d.w,depth:Math.min(d.depth||3,3.4),ways,...ways[0]}:null;
     }).filter(Boolean);
   }
-  const inYard=p=>p.z<11&&p.x>-39&&p.x<46;
+  const inYard=p=>p.z<11&&p.x>-39&&p.x<46&&!(p.z>-3&&p.x>9&&p.x<24); // nobody parks in the gateway
   const front=(d,out)=>({x:d.at.x+d.n[0]*out,z:d.at.z+d.n[1]*out});
   // Two trucks never share a parking spot: a door is free only when no other visit parks near it.
   const roomFor=d=>!running.some(r=>r.door&&Math.hypot(r.door.park.x-d.park.x,r.door.park.z-d.park.z)<19);
+  // Spread the visits over every side of every building, the outer ones too, with something always going on near whoever is looking.
+  const face_=d=>d.lock.face+Math.round(d.n[0]?d.at.x:d.at.z);
   function choose(kind){
-    const me=app[{walk:'walker',drive:'car',fly:'flyer',ufo:'ufo'}[app.mode]]||app.walker,p=me.g.position,busy=new Set(running.map(r=>r.door));
-    const list=doors().filter(d=>{return !busy.has(d)&&(kind==='red'||kind==='walk'||![...S.show].some(q=>q.rec===d.rec))&&(kind==='walk'||roomFor(d))&&!d.rec.open&&(kind==='red'?isRed(d):status(d)==='green');});
-    list.sort((a,b)=>Math.hypot(a.at.x-p.x,a.at.z-p.z)-Math.hypot(b.at.x-p.x,b.at.z-p.z));
-    return pick(list.slice(0,6)); // near whoever is looking
+    const p=who(),busy=new Set(running.map(r=>r.door)),far=d=>Math.hypot(d.at.x-p.x,d.at.z-p.z);
+    const list=doors().filter(d=>{return !busy.has(d)&&(kind==='walk'||!((S.bad.get(d)||0)>S.clock))&&(kind==='red'||kind==='walk'||![...S.show].some(q=>q.rec===d.rec))&&(kind==='walk'||roomFor(d))&&!d.rec.open&&(kind==='red'?isRed(d):status(d)==='green');});
+    list.sort((a,b)=>far(a)-far(b));if(!list.length)return;if(kind==='walk')return pick(list.slice(0,14));
+    if(kind==='red'&&far(list[0])<16)return list[0]; // standing at a red one: that is who comes
+    const sides=[...new Set(list.slice(0,Math.random()<.6?45:999).map(face_))].sort((a,b)=>(S.used.get(a)??-1)-(S.used.get(b)??-1)),side=sides[Math.random()<.7?0:Math.floor(Math.random()*sides.length)];
+    const d=pick(list.filter(d=>face_(d)===side).slice(0,8));S.used.set(side,S.clock+Math.random());return d;
   }
-  function rollDoor(d,up){d.up=up;if(!d.rec.open)d.rec.target=up?.06:1;}
+  function rollDoor(d,up){d.up=up;if(!d.rec.open)lift_(d.rec,up);}
+  // Roll-up doors and walk-in doors both: put it up or shut, and ask how it stands.
+  const lift_=(c,up)=>{c.target=c.swing?(up?c.openRot:c.closedRot):up?.06:1;},ajar=c=>c.swing?Math.abs(c.cur-c.closedRot)>.02:c.cur<.985,called=c=>c.swing?Math.abs(c.target-c.closedRot)>.1:c.target<.9,wide=c=>c.swing?Math.abs(c.cur-c.closedRot)>.4:c.cur<.75;
 
   /* ---------- what is inside: seen whenever a rented door is up ---------- */
   function rooms(){
     if(S.rooms)return S.rooms;const signs=scene.children.filter(o=>o.isMesh||o.isSprite);
-    return S.rooms=app.doorways.filter(d=>d.rec?.panel&&NORMAL[d.face]).map(d=>{
+    return S.rooms=app.doorways.filter(d=>(d.rec?.panel||d.rec?.swing)&&NORMAL[d.face]).map(d=>{
       const n=NORMAL[d.face],along=d.face==='E'||d.face==='W',at=along?{x:d.fixed,z:d.a}:{x:d.a,z:d.fixed},lock=Object.values(app._locks).find(l=>l.face===d.face&&Math.hypot(l.pos.x-at.x,l.pos.z-at.z)<.6);if(!lock)return null;
       const sign=signs.find(o=>o!==d.rec.panel&&o!==lock.mesh&&Math.hypot(o.position.x-at.x-n[0]*.12,o.position.z-at.z-n[1]*.12)<.045&&Math.abs(o.position.y-lock.pos.y-1.05)<.08);
       return {rec:d.rec,lock,sign,at,n,label:lock.label,w:d.w,depth:Math.min(d.depth||3,3.4)};
@@ -211,18 +201,18 @@
     if(S.clock<S.air)return;S.air=S.clock+1.5;const p=who(),far=q=>Math.hypot(q.at.x-p.x,q.at.z-p.z),busy=BUSY[hour()],want=busy>.5?(S.most>3?4:2):busy>.15?1:0;
     for(const q of [...S.show])if(!want||status(q)!=='green'||q.rec.open||far(q)>62||S.show.size>want+1){S.show.delete(q);}
     if(S.show.size>=want)return;
-    const near=rooms().filter(q=>!S.show.has(q)&&status(q)==='green'&&!q.rec.open&&q.rec.target>.9&&far(q)>13&&far(q)<48&&!running.some(r=>r.door&&Math.hypot(r.door.at.x-q.at.x,r.door.at.z-q.at.z)<7)&&![...S.show].some(o=>Math.hypot(o.at.x-q.at.x,o.at.z-q.at.z)<6));
-    if(near.length){near.sort((a,b)=>far(a)-far(b));const q=pick(near.slice(0,8));S.show.add(q);q.rec.target=.06;}
+    const near=rooms().filter(q=>!S.show.has(q)&&status(q)==='green'&&!q.rec.open&&!called(q.rec)&&far(q)>13&&far(q)<48&&!running.some(r=>r.door&&Math.hypot(r.door.at.x-q.at.x,r.door.at.z-q.at.z)<7)&&![...S.show].some(o=>Math.hypot(o.at.x-q.at.x,o.at.z-q.at.z)<6));
+    if(near.length){near.sort((a,b)=>far(a)-far(b));const q=pick(near.slice(0,8));S.show.add(q);lift_(q.rec,true);}
   }
   function look(){
     for(const q of rooms()){
-      const up=q.rec.cur<.985,mine=!q.rec.open&&q.rec.target<.9,st=status(q);
+      const up=ajar(q.rec),mine=!q.rec.open&&called(q.rec),st=status(q);
       // A lot scene never holds a door up on a lock that isn't solid green.
-      if(mine&&st!=='green'&&!running.some(r=>r.door?.rec===q.rec)||mine&&!S.show.has(q)&&!running.some(r=>r.door?.rec===q.rec))q.rec.target=1;
+      if(mine&&st!=='green'&&!running.some(r=>r.door?.rec===q.rec)||mine&&!S.show.has(q)&&!running.some(r=>r.door?.rec===q.rec))lift_(q.rec,false);
       if(up&&!q.stuff&&['green','yellow','red','flashred','flashgreen'].includes(st)){q.stuff=Kit.room(q.label,q.w,q.depth,running.some(r=>r.door?.rec===q.rec&&r.bring));q.stuff.position.set(q.at.x,0,q.at.z);q.stuff.rotation.y=Math.atan2(q.n[0],q.n[1]);scene.add(q.stuff);}
       else if(!up&&q.stuff){drop(q.stuff);q.stuff=null;}
       // the number and lock light would hang in mid-air in front of the view
-      const hide=(mine||window.__swTour)&&q.rec.cur<.75&&st==='green';if(q.hid!==hide){q.hid=hide;q.lock.mesh.visible=!hide;if(q.sign)q.sign.visible=!hide;}
+      const hide=(mine||window.__swTour)&&wide(q.rec)&&st==='green';if(q.hid!==hide){q.hid=hide;q.lock.mesh.visible=!hide;if(q.sign)q.sign.visible=!hide;}
     }
   }
 
@@ -231,17 +221,24 @@
   const side=(t,s,back=0)=>({x:t.g.position.x+Math.cos(t.h)*s+Math.sin(t.h)*back,z:t.g.position.z-Math.sin(t.h)*s+Math.cos(t.h)*back});
   const who=()=>(app[{walk:'walker',drive:'car',fly:'flyer',ufo:'ufo'}[app.mode]]||app.walker).g.position;
   function join(t,d){t.door=d;S.cars.push(t);if(!t.g.parent)scene.add(t.g);if(t.trailer)scene.add(t.trailer.g);return t;}
+  // Park facing the way they drove up, like anybody would, when that spot is open.
+  function facing(t,d){
+    if(d.ways.length<2)return;const p=Road.route(t,{x:15,z:9},front(d,3.6)),b=p[p.length-1];let a=p[0];for(let i=p.length-2;i>=0;i--){a=p[i];if(Math.hypot(a.x-b.x,a.z-b.z)>7)break;}
+    const best=[...d.ways].sort((u,v)=>(v.dir.x-u.dir.x)*(b.x-a.x)+(v.dir.z-u.dir.z)*(b.z-a.z))[0],near=running.some(r=>r.door&&r.door!==d&&Math.hypot(r.door.park.x-best.park.x,r.door.park.z-best.park.z)<17);
+    if(!near)Object.assign(d,best);
+  }
   function* arrive(me,d){
-    const t=me.truck=join(me.make?me.make():truck(),d);let park=d.park;
+    const t=me.truck=me.make?me.make():truck();if(!me.already)facing(t,d);let park=d.park;t.n=S.count=(S.count||0)+1;t.g.parent?.remove(t.g);Road.size(t);
     if(t.trailer){const far={x:park.x+d.dir.x*3.4,z:park.z+d.dir.z*3.4};if([0,2,4].every(k=>!app._ptBlocked({x:park.x+d.dir.x*k,y:0,z:park.z+d.dir.z*k},1.2,{})))park=far;}
     else if(!t.truck)park={x:park.x-d.dir.x*1.5,z:park.z-d.dir.z*1.5};
-    if(me.already){t.g.position.set(park.x,0,park.z);t.h=d.h;place(t);t.parked=true;return t;}
-    const from=Math.random()<.5?-1:1;t.g.position.set(ROAD.x+from*112,0,lane(-from));t.h=-from*Math.PI/2;place(t);
-    yield* drive(t,[{x:ROAD.x+from*7,z:lane(-from)},{x:ROAD.x-1.4,z:ROAD.z-7},{x:GATE.x-1.4,z:GATE.z}],11,{stop:false});
-    const lead={x:park.x-d.dir.x*4,z:park.z-d.dir.z*4},path=app._computePath({x:15,z:9},app._ptBlocked({x:lead.x,y:0,z:lead.z},1.2,{})?park:lead);
-    yield* drive(t,clear([...path,park]),6);
-    while(Math.abs(turn(t.h,d.h))>.02){const dt=yield;t.h+=turn(t.h,d.h)*(1-Math.exp(-dt*3));place(t);}
-    t.parked=true;return t;
+    if(me.already){t.g.position.set(park.x,0,park.z);t.h=d.h;if(Road.body(t).some(b=>S.cars.some(o=>Road.held(o).some(q=>Road.hit(b,q,.5)))))return null;join(t,d);place(t);t.parked=true;return t;}
+    // Work out the whole drive first, in and out, before anybody sees it.
+    const from=Math.random()<.5?-1:1,way=yield* Road.wayIn(t,from,park,d.h,me.soon?46:112);
+    if(way&&t.trailer){const e=way[way.length-1];t.g.position.set(e.x+Math.sin(e.h)*t.ax,0,e.z+Math.cos(e.h)*t.ax);t.h=e.h;t.trailer.h=e.th??e.h;t.trailer.set=true;if(!(yield* Road.wayOut(t,1)))way.length=0;t.trailer.set=false;}
+    if(!way?.length){S.bad.set(d,S.clock+(me.soon?1:240));return null;}
+    while(!Road.clearAt(way[0],way[0].h,12))yield;
+    const q=way[0];t.g.position.set(q.x+Math.sin(q.h)*t.ax,0,q.z+Math.cos(q.h)*t.ax);t.h=q.h;t.v=8;join(t,d);place(t);
+    yield* Road.drive(t,way,{top:12,place,again:()=>Road.anew(t,park,d.h)});if(t.lost)return null;t.parked=true;return t;
   }
   const DUCK={bx:.42,hx:-.2,lx:-1.15,le:1.25,rx:-1.15,re:1.25};
   const part=(t,k,on)=>{const q=t.parts?.[k];if(q)q.to=on?1:0;};
@@ -270,23 +267,17 @@
   const drop=o=>{o.parent?.remove(o);o.traverse(m=>m.geometry?.dispose());};
   function gone(me,p){drop(p.g);actors=actors.filter(a=>a!==p);me.people=me.people.filter(a=>a!==p);}
   function* leave(me,t,mad){
-    t.parked=false;const home=app._computePath({x:t.g.position.x,z:t.g.position.z},{x:15,z:9});
+    const to=Math.random()<.5?-1:1;let way=null;for(let k=0;!way;k++){way=yield* Road.wayOut(t,k%2?-to:to);if(way)break;if(k>3&&S.far(t))return;for(let q=0;q<2.5;)q+=yield;}
+    t.parked=false;
     if(mad){
       // spin the tires, throw gravel, whip it around and go
       for(let k=0;k<1.5;){const dt=yield;k+=dt;dust(t,3);t.wheels[2].rotation.x+=dt*40;t.wheels[3].rotation.x+=dt*40;t.b.rotation.x=-.03;t.b.position.x=Math.sin(k*42)*.02;t.b.position.y=Math.abs(Math.sin(k*30))*.02;}
       t.b.position.set(0,0,0);
     }
-    const q=home[Math.min(1,home.length-1)],want=Math.atan2(q.x-t.g.position.x,q.z-t.g.position.z);let first=home.slice(1);
-    if(Math.abs(turn(t.h,want))>1.7){
-      // Pointed the wrong way: pull ahead and swing around in the lane, if there is room for it.
-      const p=t.g.position,f={x:Math.sin(t.h),z:Math.cos(t.h)},n=t.door?.n||[0,0],R=t.trailer?6.4:5.4,arc=[[2.2,0],[4.6,.6],[6,.5*R],[4.6,R-.6],[2,R],[-3,R]].map(([a,c])=>({x:p.x+f.x*a+n[0]*c,z:p.z+f.z*a+n[1]*c}));
-      if(arc.every(c=>!app._ptBlocked({x:c.x,y:0,z:c.z},1.05,{}))){const e=arc[arc.length-1];first=[...arc,...app._computePath(e,{x:15,z:9}).slice(1)];}
-      else while(Math.abs(turn(t.h,want))>.12){const dt=yield;t.h+=clamp(turn(t.h,want),-(mad?3.4:.9)*dt,(mad?3.4:.9)*dt);if(mad)dust(t,3);t.wheels.forEach(w=>w.rotation.x+=dt*(mad?30:3));place(t);}
-    }
-    const to=Math.random()<.5?-1:1;yield* drive(t,[...clear(first),{x:GATE.x+1.4,z:GATE.z},{x:ROAD.x+1.4,z:ROAD.z-7},{x:ROAD.x+to*7,z:lane(to)},{x:ROAD.x+to*112,z:lane(to)}],mad?13:8,{stop:false,mad});
+    yield* Road.drive(t,way,{again:()=>t.g.position.z<8?Road.wayOut(t,to):(function*(){return null;})(),top:mad?14:12,stop:false,mad,place,each:mad?(t,s)=>{if(t.v>.5&&t.v<9&&s<70){dust(t,2);t.b.rotation.z=Math.sin(s*2.2)*.035;}else t.b.rotation.z*=.9;}:null});
   }
   function* unload(me){
-    const d=me.door,t=yield* arrive(me,d);if(isRed(d))return yield* lockedOut(me,t);const a=me.crew||[...LOOKS].sort(()=>Math.random()-.5);
+    const d=me.door,t=yield* arrive(me,d);if(!t)return;if(isRed(d))return yield* lockedOut(me,t);const a=me.crew||[...LOOKS].sort(()=>Math.random()-.5);
     const p1=yield* getOut(me,t,a[0],1);yield* wait(p1,.4);const p2=yield* getOut(me,t,a[1],-1);
     const tail={x:t.g.position.x-d.dir.x*5.4,z:t.g.position.z-d.dir.z*5.4},door=front(d,1),inside=front(d,-d.depth*.55);
     // one opens the unit, the other opens the truck
@@ -298,9 +289,9 @@
       yield* wait(p,lag);
       for(let i=0;i<n;i++){
         const box=t.load.children[t.load.children.length-1];if(!box)break;
-        yield* walk(p,[tail]);yield* face(p,t.g.position.x,t.g.position.z);yield* wait(p,.5,{...CARRY,bx:.3});
+        p.deck=t;yield* walk(p,[tail,side(t,i%2?.25:-.25,-3)],1.2);yield* face(p,t.g.position.x,t.g.position.z);yield* wait(p,.5,{...CARRY,bx:.3});
         t.load.remove(box);p.body.add(box);box.position.set(0,.22,.42);box.rotation.set(0,0,0);p.carry=box;
-        yield* wait(p,.25,CARRY);yield* walk(p,[door,inside],1.15);
+        yield* wait(p,.25,CARRY);yield* walk(p,[side(t,0,-5.3)],1.1);p.deck=null;yield* walk(p,[door,inside],1.15);
         yield* wait(p,.45,{...CARRY,bx:.5});p.body.remove(box);p.carry=null;
         const s=stack.length,ux=d.n[1],uz=d.n[0];box.position.set(inside.x-d.n[0]*.9+ux*((s%3)-1)*.62,.3+Math.floor(s/3)*.56,inside.z-d.n[1]*.9+uz*((s%3)-1)*.62);box.rotation.y=rnd(-.1,.1);scene.add(box);stack.push(box);me.props.push(box);
         yield* walk(p,[door]);
@@ -315,7 +306,7 @@
   }
   // Moving out: the boxes come from the unit and go in the truck.
   function* moveOut(me){
-    const d=me.door,t=yield* arrive(me,d);if(isRed(d))return yield* lockedOut(me,t);
+    const d=me.door,t=yield* arrive(me,d);if(!t)return;if(isRed(d))return yield* lockedOut(me,t);
     t.load.children.slice().forEach(b=>t.load.remove(b));
     const p=yield* getOut(me,t,pick(LOOKS),1),tail={x:t.g.position.x-d.dir.x*5.4,z:t.g.position.z-d.dir.z*5.4},door=front(d,1),inside=front(d,-d.depth*.55);
     yield* walk(p,[side(t,1.9,-3.4),tail]);yield* face(p,t.g.position.x,t.g.position.z);
@@ -324,7 +315,7 @@
     yield* walk(p,[door]);yield* face(p,d.at.x,d.at.z);yield* wait(p,.8,{Lx:-.7,Rx:-.7,Le:-.5,Re:-.5,bx:.55,lx:-.5,le:.9,rx:-.5,re:.9});rollDoor(d,true);yield* wait(p,.8,{Lx:-2.7,Rx:-2.7,bx:-.05});
     for(let i=0;stuff.length;i++){
       const b=stuff.pop();yield* walk(p,[inside]);yield* wait(p,.5,{...CARRY,bx:.4});scene.remove(b);me.props=me.props.filter(x=>x!==b);p.body.add(b);b.position.set(0,.22,.42);b.rotation.set(0,0,0);p.carry=b;
-      yield* walk(p,[door,tail],1.15);yield* face(p,t.g.position.x,t.g.position.z);yield* wait(p,.5,{...CARRY,bx:.2});p.body.remove(b);p.carry=null;t.load.add(b);b.position.set(-.7+(i%3)*.68,.8+b.userData.s/2+Math.floor(i/3)*.56,-2.1);yield* walk(p,[door]);
+      yield* walk(p,[door,side(t,0,-5.3)],1.15);p.deck=t;yield* walk(p,[side(t,0,-3)],1.1);yield* face(p,t.g.position.x,t.g.position.z);yield* wait(p,.5,{...CARRY,bx:.2});p.body.remove(b);p.carry=null;t.load.add(b);b.position.set(-.7+(i%3)*.68,.8+b.userData.s/2+Math.floor(i/3)*.56,-2.1);yield* walk(p,[side(t,0,-5.3)],1.2);p.deck=null;yield* walk(p,[door]);
     }
     yield* face(p,d.at.x,d.at.z);yield* wait(p,.5,{Lx:-2.7,Rx:-2.7});rollDoor(d,false);yield* wait(p,.9,{Lx:-.7,Rx:-.7,bx:.45});
     yield* walk(p,[tail]);t.ramp.visible=false;for(let k=0;k<1;){const dt=yield;k+=dt/1.1;backDoor(t,1-ease(Math.min(1,k)));pose(p,{Lx:-2.6+1.3*k,Rx:-2.6+1.3*k},dt);}
@@ -361,7 +352,7 @@
   }
   // They brought it on a car, a pickup or a trailer. Everything tied down comes off and goes in.
   function* haul(me){
-    const d=me.door,t=yield* arrive(me,d);if(isRed(d))return yield* lockedOut(me,t);
+    const d=me.door,t=yield* arrive(me,d);if(!t)return;if(isRed(d))return yield* lockedOut(me,t);
     const a=me.crew||[...LOOKS].sort(()=>Math.random()-.5),p1=yield* getOut(me,t,a[0],1);yield* wait(p1,.3);const p2=yield* getOut(me,t,a[1],-1),R={x:d.n[1],z:d.n[0]},deep=k=>front(d,-d.depth*k);
     const big=t.items.filter(o=>o.userData.big).sort((x,y)=>spot(y).y-spot(x).y).slice(0,3),small=t.items.filter(o=>!o.userData.big).slice(0,5);
     yield* together([(function*(){yield* walk(p1,around(t,xz(p1),front(d,1)));yield* lift(p1,d);})(),(function*(){const o=big[0]||small[0];if(!o)return;const at=reach(t,o,1);yield* walk(p2,around(t,xz(p2),at));yield* face(p2,t.g.position.x,t.g.position.z);yield* wait(p2,1.6,k=>({Lx:-2-.3*Math.sin(k*9),Rx:-2+.3*Math.sin(k*9),Le:-.6,Re:-.6}));if(t.ties)t.ties.visible=false;if(t.trailer)t.trailer.ties.visible=false;})()]);
@@ -382,9 +373,9 @@
   }
   // Stopping by: door up, dig around, move things, take a couple home.
   function* visit(me){
-    const d=me.door,t=yield* arrive(me,d);if(isRed(d))return yield* lockedOut(me,t);
+    const d=me.door,t=yield* arrive(me,d);if(!t)return;if(isRed(d))return yield* lockedOut(me,t);
     let p;const R={x:d.n[1],z:d.n[0]},L1={x:front(d,-1.15).x-R.x*.35,z:front(d,-1.15).z-R.z*.35},L2={x:front(d,-1.5).x+R.x*.35,z:front(d,-1.5).z+R.z*.35};
-    if(me.already){if(!t.trailer&&Math.random()<.6&&t.parts.hatch){const q=t.parts.hatch;q.to=q.cur=1;q.g.rotation[q.axis]=q.open;}p=person(me.look||pick(LOOKS));p.g.position.set(L1.x,0,L1.z);me.people.push(p);rollDoor(d,true);d.rec.cur=.08;}
+    if(me.already){if(!t.trailer&&Math.random()<.6&&t.parts.hatch){const q=t.parts.hatch;q.to=q.cur=1;q.g.rotation[q.axis]=q.open;}p=person(me.look||pick(LOOKS));p.g.position.set(L1.x,0,L1.z);me.people.push(p);rollDoor(d,true);d.rec.cur=d.rec.swing?d.rec.openRot:.08;}
     else{p=yield* getOut(me,t,me.look||pick(LOOKS),1);yield* walk(p,around(t,xz(p),front(d,1)));yield* lift(p,d);yield* wait(p,1.2,{hx:-.05,Lz:.5,Rz:-.5,Le:-1.35,Re:-1.35,Lx:.35,Rx:.35});}
     const n=me.already?Math.round(rnd(2,9)):Math.round(rnd(3,7));
     for(let i=0;i<n;i++){
@@ -397,19 +388,32 @@
   }
   // Somebody just driving by out on the road.
   function* pass(me){
-    const from=Math.random()<.5?-1:1,t=me.truck=join(me.make?me.make():truck());t.g.position.set(ROAD.x+from*118,0,lane(-from));t.h=-from*Math.PI/2;t.v=12;place(t);yield* drive(t,[{x:ROAD.x-from*118,z:lane(-from)}],rnd(11,15),{stop:false});
+    const from=Math.random()<.5?-1:1,way=Road.straight([{x:ROAD.x+from*118,z:lane(-from),on:true},{x:ROAD.x-from*118,z:lane(-from),on:true}]);while(!Road.clearAt(way[0],way[0].h,14))yield;
+    const t=me.truck=me.make?me.make():truck();t.n=S.count=(S.count||0)+1;t.g.parent?.remove(t.g);Road.size(t);t.h=way[0].h;t.g.position.set(way[0].x+Math.sin(t.h)*t.ax,0,way[0].z);t.v=11;join(t);place(t);yield* Road.drive(t,way,{top:rnd(10,14),stop:false,place});
   }
-  const ride=(kinds,cargo=true)=>()=>{const v=Kit.vehicle(pick(kinds),cargo);if(v.kind==='pickup'&&Math.random()<.4)v.trailer=Kit.trailer(v);return v;};
-  function* redLock(me){me.make??=pick([null,ride(['sedan','suv']),ride(['pickup']),ride(['van'])]);const t=yield* arrive(me,me.door);yield* lockedOut(me,t);}
+  // Never a row of twins: the kind and the color there are fewest of right now.
+  const rare=(list,key)=>{const n=new Map(list.map(k=>[k,Math.random()*.5]));for(const c of S.cars)if(n.has(c[key]))n.set(c[key],n.get(c[key])+1);for(const [i,k] of (S.last[key]||[]).entries())if(n.has(k))n.set(k,n.get(k)+.4+i*.1);const v=[...n].sort((a,b)=>a[1]-b[1])[0][0];(S.last[key]??=[]).push(v);if(S.last[key].length>4)S.last[key].shift();return v;};
+  const ride=(kinds,cargo=true)=>()=>{const v=Kit.vehicle(rare([...new Set(kinds)],'kind'),cargo,rare(Kit.PAINT,'color'));if(cargo&&v.kind==='pickup'&&Math.random()<.4)v.trailer=Kit.trailer(v);return v;};
+  function* redLock(me){me.make??=pick([null,ride(['sedan','suv']),ride(['pickup']),ride(['van'])]);const t=yield* arrive(me,me.door);if(t)yield* lockedOut(me,t);}
   function* lockedOut(me,t){
     // Remember who it was. When the real lock goes green, this same person comes back.
-    const d=me.door,look=me.crew?.[0]||pick(LOOKS),p=yield* getOut(me,t,look,1);S.out.set(d,look);const door=front(d,.75),panel=d.rec.panel,home=panel.position.clone();
+    const d=me.door,look=me.crew?.[0]||pick(LOOKS),p=yield* getOut(me,t,look,1);S.out.set(d,look);const door=front(d,.75),panel=d.rec.panel||d.rec.pivot,home=panel.position.clone();
     yield* walk(p,[side(t,1.9,-3.4),door]);yield* face(p,d.at.x,d.at.z);
-    const grab={Lx:-.75,Rx:-.75,Le:-.35,Re:-.35,bx:.5,lx:-.45,le:.85,rx:-.45,re:.85};
+    const grab=d.rec.swing?{Rx:-1.15,Re:-.25,Rz:-.05,Lx:-1.15,Le:-.25,bx:.12,lx:-.3,le:.3,rx:.25,re:.1}:{Lx:-.75,Rx:-.75,Le:-.35,Re:-.35,bx:.5,lx:-.45,le:.85,rx:-.45,re:.85};
     for(let n=0;n<3;n++){
       yield* wait(p,.45,grab);
       for(let k=0;k<.75;){const dt=yield;k+=dt;const j=Math.sin(k*46)*.035*(1-k/.75);panel.position.set(home.x+d.n[0]*Math.abs(j),home.y+Math.abs(j)*.8,home.z+d.n[1]*Math.abs(j));pose(p,{...grab,bx:.12+Math.sin(k*20)*.05,Lx:-1.05,Rx:-1.05},dt,14);}
       panel.position.copy(home);
+    }
+    if(look.long){
+      const hips={Lz:.5,Rz:-.5,Le:-1.35,Re:-1.35,Lx:.35,Rx:.35},s2=s=>({x:d.at.x+d.n[0]*s,z:d.at.z+d.n[1]*s});
+      yield* wait(p,1.6,k=>({Rx:-1.45,Re:-.5+Math.sin(k*22)*.28,Lz:.5,Le:-1.35,Lx:.35,bx:.08}));                        // knock knock knock
+      yield* wait(p,2.1,k=>({...hips,hy:Math.sin(k*5)*.28,rx:-.12,re:.12+Math.max(0,Math.sin(k*15))*.22}));           // hands on hips, tapping her foot
+      yield* wait(p,1.7,k=>({Rx:-1.5,Re:-.1+Math.sin(k*17)*.32,Rz:.1,Lz:.5,Le:-1.35,Lx:.35,bx:.14,hy:Math.sin(k*17)*.12})); // wags her finger at the lock
+      for(let n=0;n<2;n++){yield* wait(p,.35,{by:1.3,bx:-.05,lx:.1,rx:-.15,re:.3,Lx:-.4,Rx:-.4,Le:-1,Re:-1});for(let k=0;k<.4;){const dt=yield;k+=dt;const j=Math.sin(k/.4*Math.PI)*.05;panel.position.set(home.x-d.n[0]*j,home.y+j*.5,home.z-d.n[1]*j);pose(p,{by:1.5,bz:.2,bx:.12,lx:.25,rx:-.2,Lx:-.5,Rx:-.5,Le:-1.1,Re:-1.1},dt,16);}panel.position.copy(home);} // bumps it with her hip
+      yield* wait(p,1.5,k=>({Lx:-2.6+Math.sin(k*14)*.35,Rx:-2.6-Math.sin(k*14)*.35,Lz:.35,Rz:-.35,Le:-.3,Re:-.3,hx:-.3,lx:Math.max(0,Math.sin(k*14))*-.7,le:Math.max(0,Math.sin(k*14))*1.1,rx:Math.max(0,-Math.sin(k*14))*-.7,re:Math.max(0,-Math.sin(k*14))*1.1})); // stomps and waves her arms
+      const away=s2(2.2);yield* walk(p,[away],1.9,true);yield* face(p,d.at.x,d.at.z);yield* wait(p,1.1,{Rx:-1.5,Re:-.05,hx:-.05,...{Lz:.5,Le:-1.35,Lx:.35}}); // one last point: I'll be back
+      yield* walk(p,around(t,xz(p),side(t,1.8,-1)),2.2,true);yield* getIn(me,p,t,1);return yield* leave(me,t,true);
     }
     yield* wait(p,.8,{hx:-.1,Lx:0,Rx:0});                                                     // looks at that red lock
     yield* wait(p,2.4,k=>({Rx:-2.75,Rz:-.42,Re:-1.85+Math.sin(k*13)*.16,hx:.1,hy:.28,bx:0}));  // scratches head
@@ -420,10 +424,10 @@
     yield* walk(p,around(t,xz(p),side(t,1.8,-1)),2.1,true);yield* getIn(me,p,t,1);yield* leave(me,t,true);
   }
   function* stroll(me){
-    const look=me.look,all=doors(),start=pick(all),p=person(look),s=front(start,3);p.g.position.set(s.x,0,s.z);me.people.push(p);
+    const look=me.look,all=doors(),start=pick(all),p=person(look),s=front(start,1.6);p.free=true;p.g.position.set(s.x,0,s.z);me.people.push(p);
     for(;;){
       if(!BUSY[hour()]){yield* walk(p,app._computePath({x:p.g.position.x,z:p.g.position.z},{x:15,z:9}).slice(1),1.4);p.phone=false;S.gate=p;yield* walk(p,[GATE,{x:15,z:ROAD.z-5.4},{x:60,z:ROAD.z-5.4}],1.4);S.gate=null;return;}
-      const d=choose('walk')||pick(all),to=front(d,2.4);p.phone=Math.random()<.3;
+      const d=choose('walk')||pick(all),to=front(d,1.6);p.phone=Math.random()<.3;
       yield* walk(p,clear(app._computePath({x:p.g.position.x,z:p.g.position.z},to),2).slice(1),rnd(1.15,1.5));p.phone=false;
       yield* face(p,d.at.x,d.at.z);yield* wait(p,rnd(1.5,3),{hx:-.12});
       yield* pick([()=>wait(p,2.2,k=>({Rx:-2.5,Rz:-.35,Re:-.5+Math.sin(k*9)*.35})),()=>wait(p,2.5,{Rx:-.75,Re:-1.35,hx:.35}),()=>wait(p,2,{Lz:.5,Rz:-.5,Le:-1.35,Re:-1.35,Lx:.35,Rx:.35})])();
@@ -436,7 +440,7 @@
   }
   function finish(me){
     me.people.slice().forEach(p=>gone(me,p));me.props.forEach(drop);if(me.truck){S.cars=S.cars.filter(c=>c!==me.truck);drop(me.truck.g);if(me.truck.trailer)drop(me.truck.trailer.g);}
-    if(me.door&&!me.door.rec.open)me.door.rec.target=1;if(me.kind==='pass')return void(running=running.filter(r=>r!==me));running=running.filter(r=>r!==me);S.next=Math.min(S.next,S.clock+rnd(5,14)/Math.max(.2,BUSY[hour()]));
+    if(me.door&&!me.door.rec.open)lift_(me.door.rec,false);if(me.kind==='pass')return void(running=running.filter(r=>r!==me));running=running.filter(r=>r!==me);S.next=Math.min(S.next,S.clock+rnd(5,14)/Math.max(.2,BUSY[hour()]));
   }
   function frame(now){
     requestAnimationFrame(frame);const raw=(now-last)/1000,dt=Math.min(.05,raw);last=now;
@@ -447,14 +451,17 @@
     S.pace+=(Math.min(raw,.3)-S.pace)*.02;if(S.clock>12&&S.clock>S.judge){S.judge=S.clock+6;S.most=clamp(S.most+(S.pace>.055?-1:S.pace<.036?1:0),2,6);}
     for(const me of running.slice()){try{if(me.run.next(dt).done)finish(me);}catch(e){console.warn('Lot scene stopped',e.message);finish(me);}}
     // the main gate slides open for a truck; it stays shut for everybody it was shut for
-    const g=app._eastGate;if(g&&(S.gate||running.some(r=>r.truck&&Math.hypot(r.truck.g.position.x-15,r.truck.g.position.z-13)<13)))g.target=g.openX;
+    const g=app._eastGate;if(g&&(S.gate||running.some(r=>r.truck&&r.truck.g.parent&&!r.truck.parked&&Math.hypot(r.truck.g.position.x-15,r.truck.g.position.z-13)<26)))g.target=g.openX;
     for(const c of S.cars)Kit.swing(c,dt);moveDust(dt);
     const busy=BUSY[hour()],cars=running.filter(r=>r.kind==='pass').length,walkers=running.filter(r=>r.kind==='stroll').length,trucks=running.length-cars-walkers,most=Math.max(1,Math.round(S.most*(busy>.5?1:busy>.25?.6:.35)));
-    if(S.clock>S.car&&cars<(busy>.5&&S.most>3?2:1)){start('pass',null,null,null,{make:Math.random()<.2?null:ride(['sedan','suv','van','pickup'],Math.random()<.3)});S.car=S.clock+(busy?rnd(5,16)/Math.max(.4,busy):rnd(40,110));}
+    if(S.clock>S.car&&cars<(busy>.5&&S.most>3?2:1)){start('pass',null,null,null,{make:Math.random()<.12&&!S.cars.some(c=>c.truck)?null:ride(['sedan','suv','van','pickup'],Math.random()<.3)});S.car=S.clock+(busy?rnd(5,16)/Math.max(.4,busy):rnd(40,110));}
     if(!busy)return; // the lot sleeps; anybody still here finishes up and goes home
     if(walkers<(busy>.5?2:1)&&S.clock>(S.walkNext||0)){start('stroll',pick(LOOKS));S.walkNext=S.clock+rnd(15,50);}
     // Folks who were already here when you walked up: door open, digging through their things.
     if(!S.full&&S.clock>.2){S.full=true;S.next=S.clock+4;const n=busy>.5?3:1;for(let i=0;i<n;i++)start('visit',pick(LOOKS),null,null,{already:true,make:ride(['sedan','suv','pickup','van'],i===0)});}
+    // Stand by a red lock a few seconds and its renter shows up, so you can watch it.
+    {const p=who(),red=['walk','drive'].includes(app.mode)?doors().filter(d=>isRed(d)&&Math.hypot(d.at.x-p.x,d.at.z-p.z)<13).sort((a,b)=>Math.hypot(a.at.x-p.x,a.at.z-p.z)-Math.hypot(b.at.x-p.x,b.at.z-p.z))[0]:null;
+    if(!red)S.wait=0;else if((S.wait=(S.wait||0)+dt)>3&&S.clock>(S.redAt||0)&&!running.some(r=>r.door===red)&&!running.some(r=>r.door&&Math.hypot(r.door.park.x-red.park.x,r.door.park.z-red.park.z)<9.5)){const girl=Math.random()<.5;S.redAt=S.clock+12;start('redLock',null,red,[pick(LOOKS.filter(l=>!!l.long===girl))],{soon:true,make:ride(['sedan','suv','pickup','van'],false)});}}
     if(S.clock>S.next&&trucks<most){
       // Paid up? The one who got locked out comes right back.
       const back=[...S.out].find(([d])=>status(d)==='green'&&!d.rec.open&&roomFor(d)),p=who();
@@ -475,10 +482,10 @@
   }
   function boot(){
     app=window.__swApp;T=window.THREE;
-    if(!T||!window.__swLotThings||!app?.scene||!app.doorways?.length||!Object.keys(app._locks||{}).length)return setTimeout(boot,500);
+    if(!T||!window.__swLotThings||!window.__swLotTraffic||!app?.scene||!app.doorways?.length||!Object.keys(app._locks||{}).length)return setTimeout(boot,500);
     if(!app._webglAvailable||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-    scene=app.scene;Kit=window.__swLotThings(T);S={clock:0,next:3,car:2,out:new Map(),cars:[],show:new Set(),air:0,pace:.03,judge:0,most:5};street();makeDust();last=performance.now();requestAnimationFrame(frame);
+    scene=app.scene;Kit=window.__swLotThings(T);S={used:new Map(),bad:new Map(),last:{},people:()=>actors,aside,spots:t=>running.filter(r=>r.door&&r.truck&&r.truck!==t&&!r.truck.parked&&r.truck.g.parent).map(r=>r.door),far:t=>{const p=who();return Math.hypot(t.g.position.x-p.x,t.g.position.z-p.z)>38;},clock:0,next:3,car:2,out:new Map(),cars:[],show:new Set(),air:0,pace:.03,judge:0,most:5};Road=window.__swLotTraffic(app,S,ROAD);street();makeDust();last=performance.now();requestAnimationFrame(frame);
   }
-  window.__swLotLife={start,ride:(k,c)=>ride(k,c),cars:()=>S.cars,air(l){const q=rooms().find(q=>q.label===l);if(q&&status(q)==='green'){S.show.add(q);q.rec.target=.06;}return !!q;},rooms:()=>rooms(),at(h){S.hour=h;},lockedOut:()=>[...S.out.keys()].map(d=>d.label),running:()=>running,doors:()=>doors(),set(on){try{localStorage.setItem('sw_lot_life',on?'on':'off');}catch{}},get on(){return !off();}};
+  window.__swLotLife={start,road:()=>Road,ride:(k,c)=>ride(k,c),cars:()=>S.cars,air(l){const q=rooms().find(q=>q.label===l);if(q&&status(q)==='green'){S.show.add(q);lift_(q.rec,true);}return !!q;},rooms:()=>rooms(),at(h){S.hour=h;},lockedOut:()=>[...S.out.keys()].map(d=>d.label),running:()=>running,doors:()=>doors(),set(on){try{localStorage.setItem('sw_lot_life',on?'on':'off');}catch{}},get on(){return !off();}};
   boot();
 })();

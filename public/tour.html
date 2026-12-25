@@ -1546,12 +1546,14 @@ class Component extends DCLogic {
     if(Dn){ mv.addScaledVector(f,-0.7); }
     if(o.strafe){ const rt=new THREE.Vector3(-Math.cos(o.h),0,Math.sin(o.h)); if(R) mv.add(rt); if(L) mv.sub(rt); }
     if(mv.lengthSq()>0){ let base=(o===this.walker&&window._swWalkSpd>0&&localStorage.getItem('sw_walk_spd')!=null)?window._swWalkSpd:o.spd; if(o===this.car&&window._swDriveScale>0)base*=window._swDriveScale; let spd=this._joyMag>0?base*Math.max(0.35,this._joyMag):base; if(this._inCommandRoom) spd*=1.7; mv.normalize().multiplyScalar(spd); o.g.position.add(mv); moving=true; }
+    if(o===this.car&&this._blocked(o.g.position,o)&&!this._easeOff(o,old)&&o._okH!==undefined&&this._blocked(old,o)) o.h=o._okH; // never turn itself into a wall
     if(this._blocked(o.g.position,o)){
       const tx=old.clone(); tx.x=o.g.position.x; const tz=old.clone(); tz.z=o.g.position.z;
       if(!this._blocked(tx,o)) o.g.position.copy(tx);
       else if(!this._blocked(tz,o)) o.g.position.copy(tz);
       else o.g.position.copy(old);
     }
+    if(o===this.car&&!this._blocked(o.g.position,o)) o._okH=o.h;
     if(this._inCommandRoom){
       o.g.position.x=Math.max(487.5,Math.min(512.5,o.g.position.x));
       o.g.position.z=Math.max(485.5,Math.min(514.5,o.g.position.z));
@@ -1760,15 +1762,43 @@ class Component extends DCLogic {
     ];
   }
   _blocked(pos,o){
-    const r=(o===this.car)?1.0:0.5;
+    const r=(o===this.car)?0.95:0.5;
     if(o===this.car){
-      // the limo is long — test nose, middle and tail so it can't poke through walls
+      // test nose, middle and tail so it can't poke through walls. Kevin, Dec 25 2026: 1.95 matches the real
+      // car (5.7 long); it was 4.3, which hung an invisible bumper 2.4 past each end and caught on the fence.
       const f=new THREE.Vector3(Math.sin(o.h),0,Math.cos(o.h));
       return this._ptBlocked(pos,r,o)
-        || this._ptBlocked(pos.clone().addScaledVector(f,4.3),r,o)
-        || this._ptBlocked(pos.clone().addScaledVector(f,-4.3),r,o);
+        || this._ptBlocked(pos.clone().addScaledVector(f,1.95),r,o)
+        || this._ptBlocked(pos.clone().addScaledVector(f,-1.95),r,o);
     }
     return this._ptBlocked(pos,r,o);
+  }
+  // The car rubs along a wall or fence instead of stopping dead: push it off by just what it overlaps.
+  _easeOff(o,old){
+    const p=o.g.position, r=0.95, was=p.clone(), h0=o.h, hOld=o._okH===undefined?h0:o._okH;
+    const clear=()=>{ // slide out by the overlap; true when it ends up free and close to where it was
+      const f=new THREE.Vector3(Math.sin(o.h),0,Math.cos(o.h));
+      for(let n=0;n<8&&this._blocked(p,o);n++) for(const k of [1.95,-1.95,0]){
+        const q=p.clone().addScaledVector(f,k); if(!this._ptBlocked(q,r,o)) continue;
+        let best=null; for(const s of this.solids.concat(this.walls)){ if(s.gate&&this._eastGate&&this._eastGate.open) continue;
+          const a=q.x-(s.x0-r),b=(s.x1+r)-q.x,c=q.z-(s.z0-r),d=(s.z1+r)-q.z; if(a<=0||b<=0||c<=0||d<=0) continue;
+          const m=Math.min(a,b,c,d); if(!best||m<best.m) best={m,x:m===a?-a:m===b?b:0,z:m===a||m===b?0:m===c?-c:d}; }
+        if(best){ p.x+=best.x*1.001+Math.sign(best.x)*0.002; p.z+=best.z*1.001+Math.sign(best.z)*0.002; }
+      }
+      return !this._blocked(p,o)&&p.distanceTo(old)<o.spd*2+0.7;
+    };
+    // Which end is touching, and which way is it shorter to swing free? Then turn that way a little every frame,
+    // so holding the pedal always gets you off a fence.
+    const fw=new THREE.Vector3(Math.sin(h0),0,Math.cos(h0)), go=(was.x-old.x)*fw.x+(was.z-old.z)*fw.z, end=go>=0?1.95:-1.95;
+    if(Math.abs(go)>1e-4&&this._ptBlocked(was.clone().addScaledVector(fw,end),r,o)){
+      const swing=s=>{ for(let k=1;k<=24;k++){ const a=h0+s*k*0.1, d=new THREE.Vector3(Math.sin(a),0,Math.cos(a)); if(!this._ptBlocked(old.clone().addScaledVector(d,end+Math.sign(end)*0.8),r,o)) return k; } return 99; };
+      const l=swing(1), q=swing(-1), keep=Date.now()-(o._rubT||0)<900; o._rub=keep&&Math.abs(l-q)<8?(o._rub||1):(l<=q?1:-1); o._rubT=Date.now();
+      for(const s of [o._rub,-o._rub]){ o.h=h0+s*0.05; if(clear()&&(p.distanceTo(old)>1e-4||s===o._rub)) return true; p.copy(was); }
+      o.h=h0;
+    }
+    if(clear()) return true;
+    p.copy(old); o.h=h0+(turnBack=>turnBack>0?0.02:-0.02)(Math.sin(hOld-h0)); if(clear()) return true;
+    o.h=h0; p.copy(was); return false;
   }
   _ptBlocked(pos,r,o){
     if(o&&o.strafe) r=0.35; // slimmer walker radius so it doesn't catch on corners
@@ -2266,6 +2296,7 @@ class Component extends DCLogic {
 <script src="/property-route.js" defer></script>
 <script src="/character-menu.js" defer></script>
 <script src="/lot-things.js" defer></script>
+<script src="/lot-traffic.js" defer></script>
 <script src="/lot-life.js" defer></script>
 
 

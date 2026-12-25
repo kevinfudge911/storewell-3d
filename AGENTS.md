@@ -289,3 +289,13 @@ for reports, so a staff member without a working push device got nothing.
 - Dec 24: people see each other in the lot again. `SWNet.join` signs in before it announces a phone, and a refusal pauses and retries instead of hiding that phone for the whole visit. Someone standing still stays visible for 10 minutes.
 - Vehicle doors, trunk lids, hatches and tailgates are separate hinged `parts` (lot-things.js `hinge`/`swing`), never fused into the body. In lot-life.js use `getOut`/`getIn`/`hatch`; nobody should appear beside a vehicle or take cargo out of a closed one.
 - /tour has its own walk stick and drag-to-look in `scripts/build-tour.mjs`, because the staff app's are bound in staff.js. After any controls change, push the stick on /tour with a real touch test.
+
+## December 25 2026 real driving (Kevin's fix list from walking the lot)
+- `public/lot-traffic.js` (loads after lot-things, before lot-life) owns every vehicle's path and speed. A vehicle may only roll onto ground it has claimed and nobody may claim ground another holds, so vehicles cannot overlap. Never move a lot vehicle any other way.
+- Cars keep right, slow for turns, wait at the gate and before the road, stop for people and for the player, then back up and go around. Drives are planned before the vehicle appears; doors nobody can reach are skipped.
+- Visits use every side of every building, roll-up and walk-in doors (`rec.swing`), least recently used side first. Nobody parks in the gateway (C2, C3).
+- `rare()` picks the kind and color seen least, and there are four made-up moving companies (`FLEET`).
+- Stand within 13 of a red lock about 3 seconds and its renter comes (`soon`). Long-haired visitors have their own locked-out act.
+- Kevin's car: its bumper test is 1.95 each way (it was 4.3 on a 5.7 long car), and `_easeOff` slides and turns it along walls instead of stopping it.
+- Test by fast-forwarding hours of traffic: vehicles touching each other or a person must be 0.
+- Still to do (Kevin): people and vehicles that look like real life; a new design for his car.
