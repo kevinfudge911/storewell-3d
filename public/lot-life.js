@@ -1,6 +1,6 @@
 /* Dec 24 2026 (Kevin): the lot is alive. Pretend visitors walk around, pull up in moving trucks, roll
    the door up and unload. At a red lock they tug the door, scratch their head, and peel out.
-   It never ends: who comes, when and why is random, busy by day and empty at night (Central time).
+   It never ends: who comes, when and why is random, busiest by day and a little quieter at night (Central time).
    Real locks run the story: turn a unit red and its visitor is locked out; turn it green and they come back.
    Picture only: this never changes a lock, a saved status, history, or who may walk through a door. */
 (()=>{
@@ -14,8 +14,8 @@
   const mesh=(g,m,x=0,y=0,z=0,p)=>{const e=new T.Mesh(g,m);e.position.set(x,y,z);p?.add(e);return e;};
   function limb(p,len,r1,r2,m){mesh(new T.CylinderGeometry(r1,r2,len,10),m,0,-len/2,0,p).castShadow=true;mesh(new T.SphereGeometry(r1,10,8),m,0,0,0,p);}
 
-  // How busy the lot is, 0 to 1, by the hour at the storage. Nobody comes at night.
-  const BUSY=[0,0,0,0,0,0,.15,.4,.7,.9,1,1,.9,.9,1,1,.9,.8,.6,.4,.2,0,0,0];
+  // How busy the lot is, 0 to 1, by the hour at the storage. Kevin, Dec 24: people at night too.
+  const BUSY=[.55,.55,.55,.55,.55,.55,.55,.6,.7,.9,1,1,.9,.9,1,1,.9,.8,.7,.65,.6,.6,.55,.55];
   const hour=()=>S.hour??(+new Date().toLocaleString('en-US',{timeZone:'America/Chicago',hour:'numeric',hourCycle:'h23'}));
   const status=d=>app._statusOf(d.lock.label),isRed=d=>['red','flashred'].includes(status(d));
 
