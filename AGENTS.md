@@ -286,3 +286,6 @@ for reports, so a staff member without a working push device got nothing.
 - LIVE Dec 24 2026 on Kevin's yes ("Put it live"). Rollback commit cd60474.
 - Dec 24, 9:53 PM: Kevin wants people there at night too. `BUSY` no longer drops to 0, so the lot is never empty. (Replaces "nobody at night" above.)
 - `/tour` is the link Kevin shares with family (his ask, Dec 24): `scripts/build-tour.mjs` makes `public/tour.html` from index.html on every build. No sign-in, no staff scripts, pretend lock colors, its own scratch memory, and it contacts nothing but this site's own files. Never add staff pieces or real statuses to it.
+- Dec 24: people see each other in the lot again. `SWNet.join` signs in before it announces a phone, and a refusal pauses and retries instead of hiding that phone for the whole visit. Someone standing still stays visible for 10 minutes.
+- Vehicle doors, trunk lids, hatches and tailgates are separate hinged `parts` (lot-things.js `hinge`/`swing`), never fused into the body. In lot-life.js use `getOut`/`getIn`/`hatch`; nobody should appear beside a vehicle or take cargo out of a closed one.
+- /tour has its own walk stick and drag-to-look in `scripts/build-tour.mjs`, because the staff app's are bound in staff.js. After any controls change, push the stick on /tour with a real touch test.

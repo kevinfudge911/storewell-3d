@@ -62,6 +62,15 @@
     const tire=p=>{const w=new T.Group();add(w,new T.CylinderGeometry(.35,.35,.24,20),'#17181a',0,0,0,{rz:Math.PI/2});add(w,new T.CylinderGeometry(.21,.21,.255,10),'#b9bdc2',0,0,0,{rz:Math.PI/2});for(let i=0;i<5;i++)box(w,.262,.06,.05,'#6f747a',0,Math.sin(i*1.257)*.13,Math.cos(i*1.257)*.13);p.add(fuse(w));return w;};
     // Ratchet straps over whatever is tied down: up one side, across, and down the other.
     function strap(p,w,low,high,z,c='#e0862a'){for(const s of [1,-1])box(p,.03,high-low,.06,c,s*(w/2+.015),(high+low)/2,z);box(p,w+.06,.025,.06,c,0,high+.01,z);box(p,.05,.12,.08,'#3a3d42',w/2+.03,(high+low)/2,z);}
+    // A part that swings on a hinge: car doors, trunk lids, hatches, tailgates.
+    function hinge(b,x,y,z,axis,open,build){const g=new T.Group();g.position.set(x,y,z);build(g);b.add(fuse(g));return {g,axis,open,cur:0,to:0};}
+    function swing(v,dt){for(const q of Object.values(v.parts||{})){if(Math.abs(q.to-q.cur)<.002)continue;q.cur+=(q.to-q.cur)*(1-Math.exp(-dt*6.5));q.g.rotation[q.axis]=q.open*q.cur;}}
+    // The front doors: a dark seat behind, and a panel with its own window that swings out.
+    function doors(v,b,{x,z1,z2,low,belt,roof,glassX,glassZ,c}){
+      for(const s of [1,-1]){v.parts[s>0?'left':'right']=hinge(b,s*x,0,z2,'y',-1.12*s,g=>{const w=z2-z1;box(g,.035,belt-low,w,c,s*.02,(belt+low)/2,-w/2,{gloss:true});box(g,.03,.03,.17,'#c5c8cc',s*.05,belt-.1,-w+.16);
+        const gw=glassZ-z1,gz=glassZ-z2-gw/2,gx=s*(glassX-x),h=roof-belt;box(g,.02,h-.1,gw-.08,'#1b252d',gx,belt+h/2-.03,gz,{gloss:true});box(g,.035,.05,gw,c,gx,roof-.05,gz,{gloss:true});box(g,.035,h,.05,c,gx,belt+h/2,-w+.025,{gloss:true});});}
+      v.seat=(z1+z2)/2-.12;
+    }
     function vehicle(kind=pick(['sedan','suv','van','pickup','pickup']),cargo=true){
       const k=SHAPE[kind],g=new T.Group(),b=new T.Group(),c=pick(PAINT),W=k.w;g.add(b);
       side(b,k.body,W,c,{gloss:true});side(b,k.top,W-.16,'#1b252d',{gloss:true,bevel:.04});
@@ -69,15 +78,24 @@
       const post=(z1,y1,z2,y2,t=.07)=>{const l=Math.hypot(z2-z1,y2-y1);for(const s of [1,-1])box(b,.05,l,t,c,s*(W/2-.1),(y1+y2)/2,(z1+z2)/2,{rx:Math.atan2(z2-z1,y2-y1),gloss:true});};
       const t=k.top;post(t[1][0],t[1][1],t[2][0],t[2][1]);post(t[0][0]+.03,t[0][1],t[3][0]+.03,t[3][1],.12);const mid=(k.r[0]+k.r[1])/2-.05;post(mid,t[0][1],mid,k.roof,.1);if(kind==='suv'||kind==='van')post(k.r[0]+.72,t[0][1],k.r[0]+.72,k.roof,.1);
       const nose=k.body[2][0],tail=k.body[0][0],hy=k.body[2][1]-.08;
-      for(const s of [1,-1]){box(b,.36,.15,.06,'#fff8e2',s*(W/2-.28),hy,nose,{gloss:true});box(b,.3,.16,.05,'#b81d18',s*(W/2-.24),kind==='pickup'?.76:.84,tail-.02,{gloss:true});box(b,.16,.13,.1,c,s*(W/2+.07),t[1][1]+.14,t[1][0]-.24,{gloss:true});
-        for(const z of [mid,mid+.98>t[1][0]?mid+.8:mid+.98])box(b,.012,.42,.015,'#2a2d31',s*(W/2+.004),.78,z);box(b,.02,.03,.16,'#c5c8cc',s*(W/2+.012),.94,mid+.14);
+      for(const s of [1,-1]){box(b,.36,.15,.06,'#fff8e2',s*(W/2-.28),hy,nose,{gloss:true});box(b,kind==='pickup'?.14:.28,kind==='pickup'?.3:.16,.05,'#b81d18',s*(W/2-(kind==='pickup'?.08:.24)),kind==='pickup'?.98:.84,Math.min(...k.body.map(q=>q[0]))-.06-(kind==='pickup'?.03:0),{gloss:true});box(b,.16,.13,.1,c,s*(W/2+.07),t[1][1]+.14,t[1][0]-.24,{gloss:true});
+        const zf=mid+.98>t[1][0]?mid+.8:mid+.98,belt=t[1][1]+.01;box(b,.01,belt-.52,zf-mid-.04,'#14171b',s*(W/2+.004),(belt+.52)/2,(mid+zf)/2);box(b,.012,.34,.42,'#474c54',s*(W/2+.006),.86,mid+.3);
         for(const z of [k.front,k.back])add(b,new T.CylinderGeometry(.43,.43,.1,20),'#0f1012',s*(W/2-.03),.4,z,{rz:Math.PI/2});}
       box(b,W-.1,.16,.12,'#2b2e33',0,.5,nose+.02);box(b,W-.1,.16,.12,'#2b2e33',0,.52,tail-.03);box(b,.8,.16,.04,'#1a1c1f',0,hy,nose+.02);box(b,.34,.16,.02,'#f3f1ea',0,.6,tail-.1);
-      if(kind==='pickup'){box(b,W-.02,.04,2.3,'#2b2e33',0,.8,-1.6);for(const s of [1,-1])box(b,.08,.42,2.32,c,s*(W/2-.05),1,-1.6,{gloss:true});box(b,W,.42,.07,c,0,1,-2.74,{gloss:true});}
-      fuse(b);
+      if(kind==='pickup'){box(b,W-.02,.04,2.3,'#2b2e33',0,.8,-1.6);for(const s of [1,-1])box(b,.08,.42,2.32,c,s*(W/2-.05),1,-1.6,{gloss:true});}
+      hole(b,kind,W);fuse(b);
       const wheels=[];for(const z of [k.front,k.back])for(const s of [1,-1]){const w=tire(g);w.position.set(s*(W/2-.1),.35,z);wheels.push(w);}
       const v={g,b,wheels,kind,len:k.len,w:W,h:0,v:0,items:[],tail:-tail+.5,wr:.35};
+      v.parts={};{const zf=mid+.98>t[1][0]?mid+.8:mid+.98;doors(v,b,{x:W/2+.012,z1:mid,z2:zf,low:.5,belt:t[1][1]+.02,roof:k.roof-.04,glassX:W/2-.045,glassZ:Math.min(zf,k.r[1]+.1),c});}
+      v.parts.hatch=kind==='sedan'?hinge(b,0,1.1,-1.5,'x',1.15,g=>{box(g,W-.14,.035,.78,c,0,-.045,-.38,{rx:-.108,gloss:true});box(g,W-.86,.24,.035,c,0,-.21,-.84,{gloss:true});box(g,.3,.05,.03,'#c5c8cc',0,-.12,-.86);})
+        :kind==='pickup'?hinge(b,0,.8,-2.74,'x',-1.5,g=>{box(g,W-.3,.42,.07,c,0,.21,0,{gloss:true});box(g,.26,.06,.03,'#2b2e33',0,.3,-.045);})
+        :hinge(b,0,k.roof-.02,k.r[0]-.08,'x',1.78,g=>{const back=kind==='suv'?-2.37:-2.49,z=back-(k.r[0]-.08),h=k.roof-1.18,lean=kind==='suv'?.27:.14;box(g,W-.86,.62,.035,c,0,.86-k.roof,z,{gloss:true});box(g,W-.24,h,.03,c,0,-h/2,z/2+.03,{rx:lean,gloss:true});box(g,W-.44,h-.14,.03,'#1b252d',0,-h/2,z/2+.005,{rx:lean,gloss:true});box(g,.36,.05,.03,'#c5c8cc',0,.72-k.roof,z-.02);});
       if(cargo)loadUp(v,k);return v;
+    }
+    // What shows when the back is open: a dark space with things in it.
+    function hole(b,kind,W){
+      if(kind==='sedan'){box(b,W-.3,.02,.62,'#14171b',0,1.05,-1.86,{rx:-.108});for(const x of [-.38,.12])box(b,.4,.03,.36,pick(CARD),x,1.055,-1.84,{rx:-.108});}
+      else if(kind!=='pickup'){const z=kind==='suv'?-2.345:-2.465;box(b,W-.9,.6,.02,'#14171b',0,.88,z);box(b,W-.36,.5,.02,'#14171b',0,1.42,kind==='suv'?-2.17:-2.35,{rx:kind==='suv'?.27:.14});for(const [x,y] of [[-.3,.74],[.16,.72],[-.08,1.03]])box(b,.38,.3,.03,pick(CARD),x,y,z-.005);}
     }
     const put=(v,p,o,x,y,z,ry=0,where='')=>{o.position.set(x,y,z);o.rotation.set(0,ry,0);p.add(o);v.items.push(o);o.userData.where=where;return o;};
     function loadUp(v,k){
@@ -100,6 +118,7 @@
         for(const [e,yy] of [[k.body[2][0]-.1,k.body[2][1]],[k.body[0][0]+.1,.95]]){const a=top-.08,q=z+Math.sign(e-z)*.55,l=Math.hypot(e-q,a-yy);box(ties,.025,.025,l,'#d8cba6',0,(a+yy)/2,(q+e)/2,{rx:-Math.atan2(yy-a,e-q)});}
         for(let i=0;i<2;i++){const c=put(v,v.b,thing('box'),i*.5-.25,.6,k.body[0][0]+.5);c.visible=false;c.userData.where='trunk';}
       }else for(let i=0;i<4;i++){const c=put(v,v.b,thing(i%2?'tote':'box'),i%2?.3:-.3,.6,-1.9);c.visible=false;c.userData.where='trunk';}
+      if(v.kind==='pickup')v.items.forEach(o=>{o.userData.where='bed';});
       fuse(ties);
     }
     /* an open utility trailer that follows the hitch */
@@ -136,6 +155,6 @@
       }
       return fuse(g);
     }
-    return {fuse,thing,vehicle,trailer,room,strap,pick,KINDS:Object.keys(MAKE)};
+    return {fuse,thing,vehicle,trailer,room,strap,pick,hinge,swing,doors,KINDS:Object.keys(MAKE)};
   };
 })();

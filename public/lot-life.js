@@ -104,9 +104,11 @@
     for(const s of [1,-1]){mesh(new T.BoxGeometry(.32,.2,.06),mat('#fff7dc',{emissive:'#ffefb0',emissiveIntensity:.7}),s*.76,.95,3.3,b);mesh(new T.BoxGeometry(.16,.3,.05),mat('#c01f1a',{emissive:'#ff2a1d',emissiveIntensity:.5}),s*.98,.86,-3.2,b);}
     const wheels=[];for(const wz of [2.25,-2])for(const s of [1,-1]){const w=new T.Group();w.position.set(s*.94,.43,wz);g.add(w);const t=mesh(new T.CylinderGeometry(.43,.43,.3,20),mat('#17181a',{roughness:.95}),0,0,0,w);t.rotation.z=Math.PI/2;t.castShadow=true;const r=mesh(new T.CylinderGeometry(.23,.23,.32,6),chrome,0,0,0,w);r.rotation.z=Math.PI/2;wheels.push(w);}
     const ramp=mesh(new T.BoxGeometry(.95,.05,2.1),chrome,0,.4,-4.12,b);ramp.rotation.x=-.375;ramp.visible=false;
-    Kit.fuse(ramp);wheels.forEach(w=>Kit.fuse(w));scene.add(g);return {g,b,wheels,back,load,ramp,h:0,v:0,back0:back.position.y,H,len:6.5,truck:true};
+    Kit.fuse(ramp);wheels.forEach(w=>Kit.fuse(w));for(const s of [1,-1])mesh(new T.BoxGeometry(.01,1.5,.86),mat('#14171b'),s*1.016,1.38,1.68,b);scene.add(g);return cabDoors({g,b,wheels,back,load,ramp,h:0,v:0,back0:back.position.y,H,len:6.5,truck:true});
   }
   function backDoor(t,open){const s=1-.94*open;t.back.scale.y=s;t.back.position.y=t.back0+(t.H-.06)*(1-s)/2;}
+  // cab doors for the moving truck
+  function cabDoors(t){t.parts={};Kit.doors(t,t.b,{x:1.02,z1:1.22,z2:2.16,low:.62,belt:1.56,roof:2.22,glassX:1.035,glassZ:1.98,c:'#b3221d'});return t;}
   function place(t){
     t.g.rotation.y=t.h;const r=t.trailer;if(!r)return;
     // the trailer's wheels follow where the hitch pulls them
@@ -241,7 +243,29 @@
     while(Math.abs(turn(t.h,d.h))>.02){const dt=yield;t.h+=turn(t.h,d.h)*(1-Math.exp(-dt*3));place(t);}
     t.parked=true;return t;
   }
-  function getOut(me,t,look,s){const p=person(look),q=side(t,s*1.5,1.6);p.g.position.set(q.x,0,q.z);p.h=t.h+s*Math.PI/2;p.g.rotation.y=p.h;me.people.push(p);return p;}
+  const DUCK={bx:.42,hx:-.2,lx:-1.15,le:1.25,rx:-1.15,re:1.25};
+  const part=(t,k,on)=>{const q=t.parts?.[k];if(q)q.to=on?1:0;};
+  // Door opens, they climb out, and push it shut behind them.
+  function* getOut(me,t,look,s){
+    const k=s>0?'left':'right',z=t.seat??1.6,W=(t.w||2)/2;part(t,k,true);for(let q=0;q<.55;)q+=yield;
+    const p=person(look),a=side(t,s*(W-.3),z);p.g.position.set(a.x,0,a.z);p.h=t.h+s*Math.PI/2;p.g.rotation.y=p.h;me.people.push(p);for(let i=0;i<14;i++)pose(p,DUCK,.05,30);
+    yield* wait(p,.35,DUCK);const b=side(t,s*(W+.62),z-.2);
+    for(let q=0;q<1;){const dt=yield;q=Math.min(1,q+dt/.75);const e=ease(q);p.g.position.set(a.x+(b.x-a.x)*e,0,a.z+(b.z-a.z)*e);const u={};for(const j in DUCK)u[j]=DUCK[j]*(1-e);p.phase+=dt*5;pose(p,{...stride(p,.7),...(e<.7?u:{})},dt,12);}
+    yield* walk(p,[side(t,s*(W+.75),z-.75)]);yield* face(p,side(t,s*W,z).x,side(t,s*W,z).z);part(t,k,false);yield* wait(p,.45,{Lx:-1.25,Rx:-1.25,Le:-.1,Re:-.1,bx:.12});return p;
+  }
+  function* getIn(me,p,t,s){
+    const k=s>0?'left':'right',z=t.seat??1.6,W=(t.w||2)/2;yield* walk(p,around(t,xz(p),side(t,s*(W+.75),z-.7)));yield* face(p,side(t,s*W,z).x,side(t,s*W,z).z);part(t,k,true);yield* wait(p,.6,{Rx:-1.2,Re:-.3,bx:.1});
+    const a=side(t,s*(W+.62),z-.2),b=side(t,s*(W-.3),z);yield* walk(p,[a],.9);
+    for(let q=0;q<1;){const dt=yield;q=Math.min(1,q+dt/.7);const e=ease(q);p.g.position.set(a.x+(b.x-a.x)*e,0,a.z+(b.z-a.z)*e);p.h+=clamp(turn(p.h,t.h),-3*dt,3*dt);p.g.rotation.y=p.h;pose(p,DUCK,dt,9);}
+    gone(me,p);part(t,k,false);for(let q=0;q<.6;)q+=yield;
+  }
+  // The back of the vehicle: trunk lid, hatch or tailgate.
+  const behind=t=>{const f={x:Math.sin(t.h),z:Math.cos(t.h)},k=t.tail+.45;return {x:t.g.position.x-f.x*k,z:t.g.position.z-f.z*k};};
+  function* hatch(p,t,on){
+    if(!t.parts?.hatch||t.trailer||(t.parts.hatch.to===1)===on)return;yield* walk(p,around(t,xz(p),behind(t)));yield* face(p,t.g.position.x,t.g.position.z);const low=t.kind==='pickup';
+    if(on){yield* wait(p,.45,low?{Lx:-1.1,Rx:-1.1,bx:.15}:{Rx:-.8,Re:-.4,bx:.35});part(t,'hatch',true);yield* wait(p,.75,low?{Lx:-.55,Rx:-.55,bx:.35}:{Lx:-2.2,Rx:-2.5,bx:-.05});}
+    else{yield* wait(p,.4,low?{Lx:-.6,Rx:-.6,bx:.5}:{Lx:-2.7,Rx:-2.7,bx:-.05});part(t,'hatch',false);yield* wait(p,.65,low?{Lx:-1.4,Rx:-1.4,bx:.1}:{Lx:-1.1,Rx:-1.1,bx:.3});}
+  }
   // It runs all day, so hand back the memory of everyone who leaves.
   const drop=o=>{o.parent?.remove(o);o.traverse(m=>m.geometry?.dispose());};
   function gone(me,p){drop(p.g);actors=actors.filter(a=>a!==p);me.people=me.people.filter(a=>a!==p);}
@@ -263,7 +287,7 @@
   }
   function* unload(me){
     const d=me.door,t=yield* arrive(me,d);if(isRed(d))return yield* lockedOut(me,t);const a=me.crew||[...LOOKS].sort(()=>Math.random()-.5);
-    const p1=getOut(me,t,a[0],1);yield* wait(p1,.4);const p2=getOut(me,t,a[1],-1);
+    const p1=yield* getOut(me,t,a[0],1);yield* wait(p1,.4);const p2=yield* getOut(me,t,a[1],-1);
     const tail={x:t.g.position.x-d.dir.x*5.4,z:t.g.position.z-d.dir.z*5.4},door=front(d,1),inside=front(d,-d.depth*.55);
     // one opens the unit, the other opens the truck
     const both=[(function*(){yield* walk(p1,[side(t,1.9,-3.4),door]);yield* face(p1,d.at.x,d.at.z);yield* wait(p1,.8,{Lx:-.7,Rx:-.7,Le:-.5,Re:-.5,bx:.55,lx:-.5,le:.9,rx:-.5,re:.9});rollDoor(d,true);yield* wait(p1,.8,{Lx:-2.7,Rx:-2.7,bx:-.05});})(),
@@ -287,14 +311,13 @@
     // a job well done
     yield* walk(p2,[{x:door.x+d.dir.x*.95,z:door.z+d.dir.z*.95}]);yield* together([face(p1,p2.g.position.x,p2.g.position.z),face(p2,p1.g.position.x,p1.g.position.z)]);
     yield* together([wait(p1,.9,{Rx:-2.2,Re:-.4}),wait(p2,.9,{Rx:-2.2,Re:-.4})]);
-    yield* together([walk(p1,[side(t,1.9,-3.4),side(t,1.5,1.6)]),walk(p2,[side(t,-1.9,-3.4),side(t,-1.5,1.6)])]);
-    gone(me,p1);gone(me,p2);yield* leave(me,t,false);
+    yield* together([getIn(me,p1,t,1),getIn(me,p2,t,-1)]);yield* leave(me,t,false);
   }
   // Moving out: the boxes come from the unit and go in the truck.
   function* moveOut(me){
     const d=me.door,t=yield* arrive(me,d);if(isRed(d))return yield* lockedOut(me,t);
     t.load.children.slice().forEach(b=>t.load.remove(b));
-    const p=getOut(me,t,pick(LOOKS),1),tail={x:t.g.position.x-d.dir.x*5.4,z:t.g.position.z-d.dir.z*5.4},door=front(d,1),inside=front(d,-d.depth*.55);
+    const p=yield* getOut(me,t,pick(LOOKS),1),tail={x:t.g.position.x-d.dir.x*5.4,z:t.g.position.z-d.dir.z*5.4},door=front(d,1),inside=front(d,-d.depth*.55);
     yield* walk(p,[side(t,1.9,-3.4),tail]);yield* face(p,t.g.position.x,t.g.position.z);
     for(let k=0;k<1;){const dt=yield;k+=dt/1.1;backDoor(t,ease(Math.min(1,k)));pose(p,{Lx:-1.4-1.3*k,Rx:-1.4-1.3*k},dt);}t.ramp.visible=true;
     const stuff=[0,1,2,3].map(i=>{const z=rnd(.45,.6),b=mesh(new T.BoxGeometry(z,z,z),mat(pick(['#b98a56','#a87a48','#c49a68'])),inside.x-d.n[0]*.9+d.n[1]*((i%3)-1)*.62,z/2+Math.floor(i/3)*.55,inside.z-d.n[1]*.9+d.n[0]*((i%3)-1)*.62,scene);b.userData.s=z;me.props.push(b);return b;});
@@ -305,7 +328,7 @@
     }
     yield* face(p,d.at.x,d.at.z);yield* wait(p,.5,{Lx:-2.7,Rx:-2.7});rollDoor(d,false);yield* wait(p,.9,{Lx:-.7,Rx:-.7,bx:.45});
     yield* walk(p,[tail]);t.ramp.visible=false;for(let k=0;k<1;){const dt=yield;k+=dt/1.1;backDoor(t,1-ease(Math.min(1,k)));pose(p,{Lx:-2.6+1.3*k,Rx:-2.6+1.3*k},dt);}
-    yield* walk(p,[side(t,1.9,-3.4),side(t,1.5,1.6)]);gone(me,p);yield* leave(me,t,false);
+    yield* walk(p,[side(t,1.9,-3.4)]);yield* getIn(me,p,t,1);yield* leave(me,t,false);
   }
   /* ---------- cars, pickups and trailers ---------- */
   const opening=p=>[[.8,{Lx:-.7,Rx:-.7,Le:-.5,Re:-.5,bx:.55,lx:-.5,le:.9,rx:-.5,re:.9}],[.8,{Lx:-2.7,Rx:-2.7,bx:-.05}]];
@@ -313,7 +336,7 @@
   function* shut(p,d){yield* walk(p,[front(d,1)]);yield* face(p,d.at.x,d.at.z);yield* wait(p,.5,{Lx:-2.7,Rx:-2.7});rollDoor(d,false);yield* wait(p,.9,{Lx:-.7,Rx:-.7,bx:.45});}
   const spot=o=>o.getWorldPosition(new T.Vector3());
   // Where to stand to reach something on a vehicle: beside it, on the door side.
-  function reach(t,o,s=1){const w=o.visible?spot(o):null,n=t.door.n,h=t.g.position,f={x:Math.sin(t.h),z:Math.cos(t.h)};if(!w||o.userData.where==='trunk'){const k=t.tail+.45;return {x:h.x-f.x*k+n[0]*.4*s,z:h.z-f.z*k+n[1]*.4*s};}const a=(w.x-h.x)*f.x+(w.z-h.z)*f.z;return {x:h.x+f.x*a-n[0]*1.65*s,z:h.z+f.z*a-n[1]*1.65*s};}
+  function reach(t,o,s=1){const w=o.visible?spot(o):null,n=t.door.n,h=t.g.position,f={x:Math.sin(t.h),z:Math.cos(t.h)};if(!w||o.userData.where==='trunk'||o.userData.where==='bed'&&!t.trailer){const k=t.tail+.45;return {x:h.x-f.x*k+n[0]*.4*s,z:h.z-f.z*k+n[1]*.4*s};}const a=(w.x-h.x)*f.x+(w.z-h.z)*f.z;return {x:h.x+f.x*a-n[0]*1.65*s,z:h.z+f.z*a-n[1]*1.65*s};}
   const around=(t,from,to)=>{ // step around the bumper instead of through the car
     const h=t.g.position,f={x:Math.sin(t.h),z:Math.cos(t.h)},r={x:f.z,z:-f.x},loc=q=>[(q.x-h.x)*r.x+(q.z-h.z)*r.z,(q.x-h.x)*f.x+(q.z-h.z)*f.z],a=loc(from),b=loc(to);
     if(Math.sign(a[0])===Math.sign(b[0])||Math.min(Math.abs(a[0]),Math.abs(b[0]))<.3&&Math.min(a[1],b[1])<-t.tail)return [to];const back=-(t.tail+(t.trailer?3.9:0)+.7),ahead=(t.len||6.4)/2+.9,k=Math.abs(a[1]-back)+Math.abs(b[1]-back)<Math.abs(a[1]-ahead)+Math.abs(b[1]-ahead)?back:ahead;
@@ -339,9 +362,10 @@
   // They brought it on a car, a pickup or a trailer. Everything tied down comes off and goes in.
   function* haul(me){
     const d=me.door,t=yield* arrive(me,d);if(isRed(d))return yield* lockedOut(me,t);
-    const a=me.crew||[...LOOKS].sort(()=>Math.random()-.5),p1=getOut(me,t,a[0],1);yield* wait(p1,.3);const p2=getOut(me,t,a[1],-1),R={x:d.n[1],z:d.n[0]},deep=k=>front(d,-d.depth*k);
+    const a=me.crew||[...LOOKS].sort(()=>Math.random()-.5),p1=yield* getOut(me,t,a[0],1);yield* wait(p1,.3);const p2=yield* getOut(me,t,a[1],-1),R={x:d.n[1],z:d.n[0]},deep=k=>front(d,-d.depth*k);
     const big=t.items.filter(o=>o.userData.big).sort((x,y)=>spot(y).y-spot(x).y).slice(0,3),small=t.items.filter(o=>!o.userData.big).slice(0,5);
     yield* together([(function*(){yield* walk(p1,around(t,xz(p1),front(d,1)));yield* lift(p1,d);})(),(function*(){const o=big[0]||small[0];if(!o)return;const at=reach(t,o,1);yield* walk(p2,around(t,xz(p2),at));yield* face(p2,t.g.position.x,t.g.position.z);yield* wait(p2,1.6,k=>({Lx:-2-.3*Math.sin(k*9),Rx:-2+.3*Math.sin(k*9),Le:-.6,Re:-.6}));if(t.ties)t.ties.visible=false;if(t.trailer)t.trailer.ties.visible=false;})()]);
+    if(big.some(o=>o.userData.where==='bed'))yield* hatch(p2,t,true);
     let n=0;
     for(const o of big){
       const at=reach(t,o,1);yield* together([walk(p1,around(t,xz(p1),at)),walk(p2,around(t,xz(p2),{x:at.x-d.dir.x*1.2,z:at.z-d.dir.z*1.2}))]);
@@ -350,25 +374,26 @@
       const e=(n-1)*.0+n*.0,back=deep(.78-n*.17),u=o.userData;o.position.set(back.x+R.x*e,.06+(u.k==='mattress'?.02:0),back.z+R.z*e);o.rotation.set(0,Math.atan2(d.n[0],d.n[1]),0);n++;
       yield* together([walk(p2,[front(d,1.6)]),(function*(){yield* wait(p1,.7);yield* walk(p1,[front(d,1.2)]);})()]);
     }
+    if(small.some(o=>o.userData.where))yield* hatch(p2,t,true);
     let m=0;const trip=function*(p,list,lag){yield* wait(p,lag);for(const o of list){const at=reach(t,o,1);yield* walk(p,around(t,xz(p),at));yield* face(p,t.g.position.x,t.g.position.z);yield* wait(p,.5,{...CARRY,bx:.25});take(p,o);yield* wait(p,.25,CARRY);const i=m++,k=deep(.34),side=(i%2?1:-1)*(d.w/2-.55);yield* walk(p,[front(d,1),front(d,-.5)],1.15);yield* wait(p,.45,{...CARRY,bx:.5});setDown(p,me,k.x+R.x*side,.06+Math.floor(i/2)*.46,k.z+R.z*side,rnd(-.2,.2));yield* walk(p,[front(d,1)]);}};
     yield* together([trip(p1,small.filter((_,i)=>i%2===0),0),trip(p2,small.filter((_,i)=>i%2),1.6)]);
-    yield* walk(p2,[front(d,2)]);yield* together([shut(p1,d),wait(p2,2.4,{Lz:.5,Rz:-.5,Le:-1.35,Re:-1.35,Lx:.35,Rx:.35})]);
-    yield* together([walk(p1,around(t,xz(p1),side(t,1.5,1))),walk(p2,around(t,xz(p2),side(t,-1.5,1)))]);gone(me,p1);gone(me,p2);yield* leave(me,t,false);
+    yield* together([shut(p1,d),(function*(){if(t.parts.hatch.to)yield* hatch(p2,t,false);else yield* wait(p2,1.4,{Lz:.5,Rz:-.5,Le:-1.35,Re:-1.35,Lx:.35,Rx:.35});})()]);
+    yield* together([getIn(me,p1,t,1),getIn(me,p2,t,-1)]);yield* leave(me,t,false);
   }
   // Stopping by: door up, dig around, move things, take a couple home.
   function* visit(me){
     const d=me.door,t=yield* arrive(me,d);if(isRed(d))return yield* lockedOut(me,t);
     let p;const R={x:d.n[1],z:d.n[0]},L1={x:front(d,-1.15).x-R.x*.35,z:front(d,-1.15).z-R.z*.35},L2={x:front(d,-1.5).x+R.x*.35,z:front(d,-1.5).z+R.z*.35};
-    if(me.already){p=person(me.look||pick(LOOKS));p.g.position.set(L1.x,0,L1.z);me.people.push(p);rollDoor(d,true);d.rec.cur=.08;}
-    else{p=getOut(me,t,me.look||pick(LOOKS),1);yield* walk(p,around(t,xz(p),front(d,1)));yield* lift(p,d);yield* wait(p,1.2,{hx:-.05,Lz:.5,Rz:-.5,Le:-1.35,Re:-1.35,Lx:.35,Rx:.35});}
+    if(me.already){if(!t.trailer&&Math.random()<.6&&t.parts.hatch){const q=t.parts.hatch;q.to=q.cur=1;q.g.rotation[q.axis]=q.open;}p=person(me.look||pick(LOOKS));p.g.position.set(L1.x,0,L1.z);me.people.push(p);rollDoor(d,true);d.rec.cur=.08;}
+    else{p=yield* getOut(me,t,me.look||pick(LOOKS),1);yield* walk(p,around(t,xz(p),front(d,1)));yield* lift(p,d);yield* wait(p,1.2,{hx:-.05,Lz:.5,Rz:-.5,Le:-1.35,Re:-1.35,Lx:.35,Rx:.35});}
     const n=me.already?Math.round(rnd(2,9)):Math.round(rnd(3,7));
     for(let i=0;i<n;i++){
       const a=i%2?L2:L1,b=i%2?L1:L2;yield* walk(p,[a],1);const s=i%2?1:-1;yield* face(p,a.x+R.x*s,a.z+R.z*s);yield* wait(p,.8,{...CARRY,bx:.55});
       if(Math.random()<.75){const o=Kit.thing(pick(['box','box','tote','cooler']));p.body.add(o);take(p,o);yield* wait(p,.35,CARRY);yield* walk(p,[b],.9);yield* face(p,b.x-R.x*s,b.z-R.z*s);yield* wait(p,.6,{...CARRY,bx:.5});p.body.remove(o);p.carry=null;drop(o);}
       yield* pick([()=>wait(p,1.6,k=>({Rx:-2.5,Rz:-.35,Re:-.5+Math.sin(k*9)*.35})),()=>wait(p,1.8,{Lz:.5,Rz:-.5,Le:-1.35,Re:-1.35,Lx:.35,Rx:.35,hy:.4}),()=>wait(p,2,{Rx:-.75,Re:-1.35,hx:.35})])();
     }
-    for(let i=0;i<2;i++){const o=Kit.thing(pick(['box','tote','lamp']));yield* walk(p,[L1]);yield* wait(p,.5,{...CARRY,bx:.5});p.body.add(o);take(p,o);const f={x:Math.sin(t.h),z:Math.cos(t.h)},k=(t.tail||3.7)+.45,at={x:t.g.position.x-f.x*k,z:t.g.position.z-f.z*k};yield* walk(p,[front(d,1),...around(t,front(d,1),at)],1.15);yield* face(p,t.g.position.x,t.g.position.z);yield* wait(p,.5,{...CARRY,bx:.3});p.body.remove(o);p.carry=null;drop(o);yield* walk(p,around(t,xz(p),front(d,1)));}
-    yield* shut(p,d);yield* walk(p,around(t,xz(p),side(t,1.5,1)));gone(me,p);yield* leave(me,t,false);
+    for(let i=0;i<2;i++){const o=Kit.thing(pick(['box','tote','lamp']));yield* walk(p,[L1]);yield* wait(p,.5,{...CARRY,bx:.5});p.body.add(o);take(p,o);const f={x:Math.sin(t.h),z:Math.cos(t.h)},k=(t.tail||3.7)+.45,at={x:t.g.position.x-f.x*k,z:t.g.position.z-f.z*k};yield* walk(p,[front(d,1),...around(t,front(d,1),at)],1.15);if(!t.trailer&&t.parts.hatch.to<1){part(t,'hatch',true);yield* wait(p,.8,CARRY);}yield* face(p,t.g.position.x,t.g.position.z);yield* wait(p,.5,{...CARRY,bx:.4});p.body.remove(o);p.carry=null;drop(o);yield* walk(p,around(t,xz(p),front(d,1)));}
+    if(t.parts.hatch?.to)yield* hatch(p,t,false);yield* shut(p,d);yield* getIn(me,p,t,1);yield* leave(me,t,false);
   }
   // Somebody just driving by out on the road.
   function* pass(me){
@@ -378,7 +403,7 @@
   function* redLock(me){me.make??=pick([null,ride(['sedan','suv']),ride(['pickup']),ride(['van'])]);const t=yield* arrive(me,me.door);yield* lockedOut(me,t);}
   function* lockedOut(me,t){
     // Remember who it was. When the real lock goes green, this same person comes back.
-    const d=me.door,look=me.crew?.[0]||pick(LOOKS),p=getOut(me,t,look,1);S.out.set(d,look);const door=front(d,.75),panel=d.rec.panel,home=panel.position.clone();
+    const d=me.door,look=me.crew?.[0]||pick(LOOKS),p=yield* getOut(me,t,look,1);S.out.set(d,look);const door=front(d,.75),panel=d.rec.panel,home=panel.position.clone();
     yield* walk(p,[side(t,1.9,-3.4),door]);yield* face(p,d.at.x,d.at.z);
     const grab={Lx:-.75,Rx:-.75,Le:-.35,Re:-.35,bx:.5,lx:-.45,le:.85,rx:-.45,re:.85};
     for(let n=0;n<3;n++){
@@ -392,7 +417,7 @@
     yield* wait(p,.25,{rx:.55,re:.7});
     yield* wait(p,.22,{rx:-.95,re:.05,bx:-.12});panel.position.set(home.x-d.n[0]*.03,home.y,home.z-d.n[1]*.03);yield* wait(p,.12,{rx:-.95});panel.position.copy(home); // kicks the door
     yield* wait(p,.7,{rx:-.7,re:1.3,Lx:-.8,Le:-1,Rx:-.8,Re:-1,bx:.25});                         // ow
-    yield* walk(p,[side(t,1.9,-3.4),side(t,1.5,1.6)],2.1,true);gone(me,p);yield* leave(me,t,true);
+    yield* walk(p,around(t,xz(p),side(t,1.8,-1)),2.1,true);yield* getIn(me,p,t,1);yield* leave(me,t,true);
   }
   function* stroll(me){
     const look=me.look,all=doors(),start=pick(all),p=person(look),s=front(start,3);p.g.position.set(s.x,0,s.z);me.people.push(p);
@@ -423,7 +448,7 @@
     for(const me of running.slice()){try{if(me.run.next(dt).done)finish(me);}catch(e){console.warn('Lot scene stopped',e.message);finish(me);}}
     // the main gate slides open for a truck; it stays shut for everybody it was shut for
     const g=app._eastGate;if(g&&(S.gate||running.some(r=>r.truck&&Math.hypot(r.truck.g.position.x-15,r.truck.g.position.z-13)<13)))g.target=g.openX;
-    moveDust(dt);
+    for(const c of S.cars)Kit.swing(c,dt);moveDust(dt);
     const busy=BUSY[hour()],cars=running.filter(r=>r.kind==='pass').length,walkers=running.filter(r=>r.kind==='stroll').length,trucks=running.length-cars-walkers,most=Math.max(1,Math.round(S.most*(busy>.5?1:busy>.25?.6:.35)));
     if(S.clock>S.car&&cars<(busy>.5&&S.most>3?2:1)){start('pass',null,null,null,{make:Math.random()<.2?null:ride(['sedan','suv','van','pickup'],Math.random()<.3)});S.car=S.clock+(busy?rnd(5,16)/Math.max(.4,busy):rnd(40,110));}
     if(!busy)return; // the lot sleeps; anybody still here finishes up and goes home

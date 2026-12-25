@@ -1264,25 +1264,29 @@ window.__swChatSend=async(text,id,uid='')=>{
 window.__swStaffOnline=(n)=>{push(ref(_db,'staffActivity'),{name:n,action:'logged in',ts:Date.now()});};
 class SWNet{
   constructor(comp,uid){this.comp=comp;this.uid=uid;this.name='';this.avatars={};this._avatarHash={};this._lastMsgT=0;this._iv=null;this._seen={};this._pruneIv=null;}
-  join(name){this.name=name;const pr=ref(_db,'players/'+this.uid);
+  // Dec 24 2026 (Kevin): "I should be able to see Mike or Brad when they're in there." A phone used to announce itself
+  // before its sign-in was ready, get refused once, and stay invisible for the whole visit. Now it signs in first,
+  // and a refusal only pauses it for a few seconds.
+  async join(name){this.name=name;try{await _session.ensureAuth();}catch(e){}const pr=ref(_db,'players/'+this.uid);
     // Remove stale entries with same name from other sessions before joining
     fetch('https://storewell-3d-default-rtdb.firebaseio.com/players.json').then(r=>r.json()).then(pl=>{Object.entries(pl||{}).forEach(([u,p])=>{if(u!==this.uid&&p.name===name){remove(ref(_db,'players/'+u)).catch(()=>{});}});}).catch(()=>{});
     const _char=window._swGetChar?window._swGetChar():{};
-    set(pr,{name,x:0,y:0,z:0,h:0,t:Date.now(),char:_char}).catch(()=>{clearInterval(this._iv);clearInterval(this._pruneIv);});onDisconnect(pr).remove().catch(()=>{});
+    set(pr,{name,x:0,y:0,z:0,h:0,t:Date.now(),char:_char}).catch(()=>this._refused());onDisconnect(pr).remove().catch(()=>{});
     onValue(ref(_db,'players'),snap=>{const pl=snap.val()||{};try{this.comp.setState({online:Object.entries(pl).map(([u,p])=>({name:p.name,me:u===this.uid}))});}catch(e){}this._sync(pl);});
     clearInterval(this._chatTimer);this._seenMessages||=new Set();const poll=async()=>{if(!window.__swCheckLogin?.()||document.hidden)return;try{const list=await window.__swChatRead();for(const x of list){if(this._seenMessages.has(x.id))continue;this._seenMessages.add(x.id);if(x.uid!==this.uid)this.comp._pushMsg(x.name,x.text);}}catch{}};poll();this._chatTimer=setInterval(poll,10000);
     this._iv=setInterval(()=>this._pos(),150);
     this._pruneIv=setInterval(()=>this._pruneStale(),4000);}
   async send(t){try{if(this._chatDraft?.text!==t)this._chatDraft={text:t,id:crypto.randomUUID()};const message=await window.__swChatSend(t,this._chatDraft.id,this.uid);this._chatDraft=null;this._seenMessages?.add(message.id);this.comp._pushMsg(message.name,message.text);return true;}catch(e){this.comp._pushMsg('System',e.message);return false;}}
   notify(){}
-  _pos(){if(window.__swDeckVisible||document.hidden)return;const w=this.comp.walker;if(!w||!w.g)return;const p=w.g.position;
+  _refused(){if(this._rest>Date.now())return;this._tries=(this._tries||0)+1;this._rest=Date.now()+Math.min(60000,2000*2**this._tries);_session.ensureAuth(true).then(()=>onDisconnect(ref(_db,'players/'+this.uid)).remove()).catch(()=>{});}
+  _pos(){if(window.__swDeckVisible||document.hidden||this._rest>Date.now())return;const w=this.comp.walker;if(!w||!w.g)return;const p=w.g.position;
     // Idle presence: if this session hasn't moved in a while, stop broadcasting and remove
     // its own record so an abandoned/open tab doesn't linger as a ghost for everyone.
     var now=Date.now();
     if(!this._lastMovePos){ this._lastMovePos=p.clone(); this._lastMoveT=now; }
     if(p.distanceTo(this._lastMovePos)>0.05){ this._lastMovePos.copy(p); this._lastMoveT=now; this._idleGone=false; }
-    if(now-this._lastMoveT>120000){ if(!this._idleGone){ try{ remove(ref(_db,'players/'+this.uid)).catch(()=>{}); }catch(e){} this._idleGone=true; } return; }
-    const _char=window._swGetChar?window._swGetChar():{};update(ref(_db,'players/'+this.uid),{x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10,z:Math.round(p.z*10)/10,h:Math.round((w.h||0)*100)/100,t:now,char:_char,name:(((window._swGetChar&&window._swGetChar())||{}).nick)||(typeof _myName==="function"?(_myName()||this.name):this.name)||'Guest'}).catch(()=>{clearInterval(this._iv);clearInterval(this._pruneIv);});}
+    if(now-this._lastMoveT>600000){ if(!this._idleGone){ try{ remove(ref(_db,'players/'+this.uid)).catch(()=>{}); }catch(e){} this._idleGone=true; } return; }
+    const _char=window._swGetChar?window._swGetChar():{};update(ref(_db,'players/'+this.uid),{x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10,z:Math.round(p.z*10)/10,h:Math.round((w.h||0)*100)/100,t:now,char:_char,name:(((window._swGetChar&&window._swGetChar())||{}).nick)||(typeof _myName==="function"?(_myName()||this.name):this.name)||'Guest'}).catch(()=>this._refused());}
   _sync(pl){this._lastPl=pl;const sc=this.comp.scene,T=window.THREE;if(!sc||!T)return;
     const nowL=Date.now(); if(!this._seen)this._seen={};
     for(const[uid,p]of Object.entries(pl)){
