@@ -220,7 +220,7 @@
       if(up&&!q.stuff&&['green','yellow','red','flashred','flashgreen'].includes(st)){q.stuff=Kit.room(q.label,q.w,q.depth,running.some(r=>r.door?.rec===q.rec&&r.bring));q.stuff.position.set(q.at.x,0,q.at.z);q.stuff.rotation.y=Math.atan2(q.n[0],q.n[1]);scene.add(q.stuff);}
       else if(!up&&q.stuff){drop(q.stuff);q.stuff=null;}
       // the number and lock light would hang in mid-air in front of the view
-      const hide=mine&&q.rec.cur<.75&&st==='green';if(q.hid!==hide){q.hid=hide;q.lock.mesh.visible=!hide;if(q.sign)q.sign.visible=!hide;}
+      const hide=(mine||window.__swTour)&&q.rec.cur<.75&&st==='green';if(q.hid!==hide){q.hid=hide;q.lock.mesh.visible=!hide;if(q.sign)q.sign.visible=!hide;}
     }
   }
 

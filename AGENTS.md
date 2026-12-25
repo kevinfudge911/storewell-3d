@@ -285,3 +285,4 @@ for reports, so a staff member without a working push device got nothing.
 - The road out front (`street`) is made up, not measured. Fewer scenes run on a phone that draws slowly (`S.most`).
 - LIVE Dec 24 2026 on Kevin's yes ("Put it live"). Rollback commit cd60474.
 - Dec 24, 9:53 PM: Kevin wants people there at night too. `BUSY` no longer drops to 0, so the lot is never empty. (Replaces "nobody at night" above.)
+- `/tour` is the link Kevin shares with family (his ask, Dec 24): `scripts/build-tour.mjs` makes `public/tour.html` from index.html on every build. No sign-in, no staff scripts, pretend lock colors, its own scratch memory, and it contacts nothing but this site's own files. Never add staff pieces or real statuses to it.
